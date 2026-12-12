@@ -860,6 +860,9 @@ class AetherfallGame(ShowBase):
             "relay": "sfx/complete.ogg",
             "shard": "sfx/on.ogg",
             "locked": "sfx/beep_02.ogg",
+            "portal_open": "sfx/shield_regen_se.wav",
+            "save": "sfx/terminal_se.wav",
+            "mission_clear": "sfx/mission_clear_se.wav",
             "intro_pulse": "sfx/on.ogg",
             "intro_signal": "sfx/beep_02.ogg",
             "intro_whoosh": "sfx/complete.ogg",
@@ -869,7 +872,7 @@ class AetherfallGame(ShowBase):
             "footstep_2": "footsteps/footstep06.ogg",
             "footstep_3": "footsteps/footstep09.ogg",
         }
-        generated_sfx = ("scan", "portal_open", "jump", "save")
+        generated_sfx = ("scan", "jump")
         self.sfx = {}
 
         for name, relative_path in asset_sfx.items():
@@ -885,6 +888,7 @@ class AetherfallGame(ShowBase):
         fallback_map = {
             "ui_click": "intro_pulse", "ui_confirm": "save",
             "relay": "relay", "shard": "shard", "locked": "locked",
+            "portal_open": "portal_open", "save": "save", "mission_clear": "save",
             "intro_pulse": "intro_pulse", "intro_signal": "locked",
             "intro_whoosh": "portal_open", "intro_impact": "portal_open",
         }
@@ -2786,6 +2790,7 @@ class AetherfallGame(ShowBase):
         self.unlock_mouse()
         self.clear_ui()
         self.mode = "victory"
+        self.play_sfx("mission_clear", volume_mul=0.90)
         self.add_side_panel()
         L = self.a2dLeftCenter
         mins, secs = int(self.play_time // 60), int(self.play_time % 60)

@@ -10,6 +10,7 @@ All third-party audio assets in this folder are used under their stated CC0 1.0 
 ## Interface and interaction sound effects
 - `sfx/button1.ogg`, `sfx/on.ogg`, `sfx/complete.ogg` - UI Sounds by StumpyStrust.
 - `sfx/beep_02.ogg` - 50 CC0 Sci-Fi SFX by rubberduck.
+- `sfx/terminal_se.wav`, `sfx/shield_regen_se.wav`, `sfx/mission_clear_se.wav` - additional UI/system effects credited in the same source project's third-party notices.
 - Source files mirrored from https://github.com/S-H-GAMELINKS/termfront/tree/master/data/audio
 - The source repository's third-party notices identify these packs as CC0.
 
