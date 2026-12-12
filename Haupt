@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AETHERFALL: THE LAST SIGNAL   -   Version 2.2 (Cinematic Intro, Audio & Fullscreen)
+AETHERFALL: THE LAST SIGNAL   -   Version 2.3 (Audio Assets & Windowed Mode)
 Ein Panda3D-Erkundungsspiel in einer einzigen Datei.
 Studio: Northstar Interactive
 
@@ -37,7 +37,7 @@ from direct.gui import DirectGuiGlobals as DGG
 from direct.gui.OnscreenText import OnscreenText
 
 loadPrcFileData("", "window-title AETHERFALL: THE LAST SIGNAL")
-loadPrcFileData("", "fullscreen true")
+loadPrcFileData("", "win-size 1366 768")
 loadPrcFileData("", "sync-video true")
 loadPrcFileData("", "show-frame-rate-meter false")
 loadPrcFileData("", "framebuffer-multisample 1")
@@ -756,10 +756,6 @@ class AetherfallGame(ShowBase):
         self.camLens.setNearFar(0.1, 900.0)
         self.setBackgroundColor(0.004, 0.008, 0.02, 1)
         self.render.setAntialias(AntialiasAttrib.MAuto)
-        if self.win:
-            fullscreen_props = WindowProperties()
-            fullscreen_props.setFullscreen(True)
-            self.win.requestProperties(fullscreen_props)
 
         # Einstellungen
         self.mouse_sensitivity = 0.12
@@ -834,19 +830,71 @@ class AetherfallGame(ShowBase):
             return None
 
     def setup_audio(self):
-        try:
-            p_intro_m = self._write_wav("intro_music.wav", _synth_intro_music())
-            p_amb_m = self._write_wav("ambient_music.wav", _synth_ambient_music())
-            self.music_intro = self._load_sound(p_intro_m, is_music=True, loop=False)
-            self.music_ambient = self._load_sound(p_amb_m, is_music=True, loop=True)
+        """Laedt Musik und echte OGG-Soundeffekte aus assets/audio."""
+        self.audio_asset_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "assets", "audio"
+        )
+        self.music_intro = None
+        self.music_ambient = None
 
-            sfx_names = ("intro_pulse", "intro_signal", "intro_whoosh", "intro_impact", "scan", "relay", "shard", "portal_open", "locked", "jump", "save")
-            for name in sfx_names:
-                p_sfx = self._write_wav("sfx_%s.wav" % name, _synth_sfx(name))
-                self.sfx[name] = self._load_sound(p_sfx, is_music=False, loop=False)
-            self.apply_audio_volumes()
-        except Exception as err:
-            print("Audio-System Hinweis:", err)
+        # Sector ist ein lizenzfreier, laengerer Sci-Fi-Erkundungstrack.
+        music_path = os.path.join(self.audio_asset_dir, "music", "sector.mp3")
+        if os.path.isfile(music_path):
+            self.music_intro = self._load_sound(music_path, is_music=True, loop=False)
+            self.music_ambient = self._load_sound(music_path, is_music=True, loop=True)
+
+        # Fallbacks halten das Spiel startbar, falls der MP3-Decoder fehlt.
+        if self.music_intro is None:
+            p_intro = self._write_wav("intro_music_fallback.wav", _synth_intro_music())
+            self.music_intro = self._load_sound(p_intro, is_music=True, loop=False)
+        if self.music_ambient is None:
+            p_ambient = self._write_wav("ambient_music_fallback.wav", _synth_ambient_music())
+            self.music_ambient = self._load_sound(p_ambient, is_music=True, loop=True)
+            print("AETHERFALL Audio: sector.mp3 konnte nicht geladen werden. "
+                  "Pruefe, ob das Panda3D-Modul p3ffmpeg installiert ist.")
+
+        # Diese Sounds sind echte, separate OGG-Dateien.
+        asset_sfx = {
+            "ui_click": "sfx/button1.ogg",
+            "ui_confirm": "sfx/on.ogg",
+            "relay": "sfx/complete.ogg",
+            "shard": "sfx/on.ogg",
+            "locked": "sfx/beep_02.ogg",
+            "intro_pulse": "sfx/on.ogg",
+            "intro_signal": "sfx/beep_02.ogg",
+            "intro_whoosh": "sfx/complete.ogg",
+            "intro_impact": "sfx/complete.ogg",
+            "footstep_0": "footsteps/footstep00.ogg",
+            "footstep_1": "footsteps/footstep02.ogg",
+            "footstep_2": "footsteps/footstep06.ogg",
+            "footstep_3": "footsteps/footstep09.ogg",
+        }
+        generated_sfx = ("scan", "portal_open", "jump", "save")
+        self.sfx = {}
+
+        for name, relative_path in asset_sfx.items():
+            full_path = os.path.join(self.audio_asset_dir, *relative_path.split("/"))
+            if os.path.isfile(full_path):
+                self.sfx[name] = self._load_sound(full_path, is_music=False, loop=False)
+
+        for name in generated_sfx:
+            path = self._write_wav("sfx_%s.wav" % name, _synth_sfx(name))
+            self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
+
+        # Fallbacks fuer einzelne fehlende OGG-Dateien.
+        fallback_map = {
+            "ui_click": "intro_pulse", "ui_confirm": "save",
+            "relay": "relay", "shard": "shard", "locked": "locked",
+            "intro_pulse": "intro_pulse", "intro_signal": "locked",
+            "intro_whoosh": "portal_open", "intro_impact": "portal_open",
+        }
+        for name, fallback_name in fallback_map.items():
+            if self.sfx.get(name) is None:
+                path = self._write_wav("sfx_%s_fallback.wav" % name, _synth_sfx(fallback_name))
+                self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
+
+        self.apply_audio_volumes()
+
 
     def apply_audio_volumes(self):
         m_vol = clamp(self.music_volume, 0.0, 1.0)
@@ -877,10 +925,16 @@ class AetherfallGame(ShowBase):
             self.active_music.stop()
             self.active_music = None
 
-    def play_sfx(self, name):
+    def play_sfx(self, name, volume_mul=1.0):
+        # Mehrere leicht unterschiedliche Schritte verhindern einen immer gleichen Loop.
+        if name == "footstep":
+            choices = [f"footstep_{i}" for i in range(4) if self.sfx.get(f"footstep_{i}") is not None]
+            if not choices:
+                return
+            name = random.choice(choices)
         snd = self.sfx.get(name)
         if snd is not None and self.sfx_volume > 0.001:
-            snd.setVolume(clamp(self.sfx_volume, 0.0, 1.0))
+            snd.setVolume(clamp(self.sfx_volume * volume_mul, 0.0, 1.0))
             snd.stop()
             snd.play()
 
@@ -911,6 +965,7 @@ class AetherfallGame(ShowBase):
         self.walk_speed = 11.5
         self.sprint_speed = 19.0
         self.player_distance = 0.0
+        self.footstep_accum = 0.0
         self.play_time = 0.0
         self.stamina = 100.0
         self.can_sprint = True
@@ -1124,13 +1179,18 @@ class AetherfallGame(ShowBase):
 
     def add_button(self, text, z, command, x=0.18, width=0.78, parent=None):
         parent = parent or self.a2dLeftCenter
+
+        def run_with_click_sound():
+            self.play_sfx("ui_click", volume_mul=0.45)
+            command()
+
         btn = DirectButton(
             parent=parent, text=text, text_scale=0.047, text_align=TextNode.ALeft,
             text_pos=(0.07, -0.016), text_fg=DIM, text_shadow=(0, 0, 0, 0.6),
             frameColor=((0.05, 0.12, 0.18, 0.0), (0.10, 0.32, 0.42, 0.70),
                         (0.07, 0.20, 0.30, 0.65), (0.1, 0.1, 0.1, 0.3)),
             frameSize=(0, width, -0.055, 0.06), relief=DGG.FLAT,
-            pos=(x, 0, z), command=command, pressEffect=0,
+            pos=(x, 0, z), command=run_with_click_sound, pressEffect=0,
             rolloverSound=None, clickSound=None)
         bar = DirectFrame(parent=btn, frameColor=(0.25, 0.8, 1.0, 0.30),
                           frameSize=(0, 0.007, -0.055, 0.06))
@@ -1546,7 +1606,7 @@ class AetherfallGame(ShowBase):
         self.add_button("BEENDEN", z - 0.28, self.user_exit)
         self.add_text("WASD Bewegen  |  MAUS Umsehen  |  E Interagieren  |  Q Scanner  |  ESC Menü",
                       (x0, -0.93), 0.02, (0.45, 0.60, 0.72, 1), TextNode.ALeft, L)
-        self.add_text("v2.2", (1.2, -0.93), 0.017, (0.30, 0.42, 0.52, 1), TextNode.ALeft, L)
+        self.add_text("v2.3", (1.2, -0.93), 0.017, (0.30, 0.42, 0.52, 1), TextNode.ALeft, L)
         self.begin_ui_fade(0.9 if from_intro else 0.6)
         if was_intro:
             self.intro_out = [self.now, 0.9]
@@ -1607,7 +1667,7 @@ class AetherfallGame(ShowBase):
                              set_sens, lambda v: "%.2f" % v)
         self.make_slider_row("Sichtfeld", 0.27, 60.0, 105.0, self.base_fov,
                              set_fov, lambda v: "%d°" % round(v))
-        self.make_slider_row("Musiklautstärke (Intro & Welt)", 0.10, 0.0, 1.0, self.music_volume,
+        self.make_slider_row("Musiklautstärke (Intro, Menü & Welt)", 0.10, 0.0, 1.0, self.music_volume,
                              set_music, lambda v: "%d%%" % round(v * 100))
         self.make_slider_row("Effektlautstärke (SFX)", -0.07, 0.0, 1.0, self.sfx_volume,
                              set_sfx, lambda v: "%d%%" % round(v * 100))
@@ -2592,7 +2652,14 @@ class AetherfallGame(ShowBase):
             if d2 < lim * lim and d2 > 1e-8:
                 d = math.sqrt(d2)
                 nx, ny = ox + ddx / d * lim, oy + ddy / d * lim
-        self.player_distance += math.hypot(nx - px, ny - py)
+        distance_moved = math.hypot(nx - px, ny - py)
+        self.player_distance += distance_moved
+        if self.on_ground and distance_moved > 0.001:
+            self.footstep_accum += distance_moved
+            step_distance = 4.7 if not sprinting else 5.2
+            if self.footstep_accum >= step_distance:
+                self.footstep_accum = 0.0
+                self.play_sfx("footstep", volume_mul=0.42)
         self.player_pos.x, self.player_pos.y = nx, ny
         ground = self.terrain_height(nx, ny)
         if not self.on_ground:
