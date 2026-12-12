@@ -21,6 +21,7 @@ import random
 import struct
 import tempfile
 import traceback
+import urllib.request
 
 from panda3d.core import (
     loadPrcFileData, Vec3, Vec4, Point3, ClockObject,
@@ -769,6 +770,7 @@ class AetherfallGame(ShowBase):
         # Audio initialisieren
         self._audio_tmpdir = tempfile.TemporaryDirectory(prefix="aetherfall_audio_")
         self.music_intro = None
+        self.music_menu = None
         self.music_ambient = None
         self.active_music = None
         self.sfx = {}
@@ -830,79 +832,93 @@ class AetherfallGame(ShowBase):
             return None
 
     def setup_audio(self):
-        """Laedt Musik und echte OGG-Soundeffekte aus assets/audio."""
+        """Laedt echte CC0-Musik und UI-Sounds aus dem OpenGameArt Dark Sci-Fi Pack."""
         self.audio_asset_dir = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "assets", "audio"
         )
-        self.music_intro = None
-        self.music_ambient = None
+        music_dir = os.path.join(self.audio_asset_dir, "music")
+        sfx_dir = os.path.join(self.audio_asset_dir, "sfx")
+        os.makedirs(music_dir, exist_ok=True)
+        os.makedirs(sfx_dir, exist_ok=True)
 
-        # Sector ist ein lizenzfreier, laengerer Sci-Fi-Erkundungstrack.
-        music_path = os.path.join(self.audio_asset_dir, "music", "sector.mp3")
-        if os.path.isfile(music_path):
-            self.music_intro = self._load_sound(music_path, is_music=True, loop=False)
-            self.music_ambient = self._load_sound(music_path, is_music=True, loop=True)
+        # CC0 1.0: SRG774, OpenGameArt.org / Dark Sci-Fi Audio Pack.
+        # Die Dateien werden beim ersten Start einmalig geladen und lokal gecacht.
+        assets = {
+            "sector.mp3": "https://opengameart.org/sites/default/files/sector_0.mp3",
+            "title.mp3": "https://opengameart.org/sites/default/files/title_6.mp3",
+            "transmission.mp3": "https://opengameart.org/sites/default/files/transmission_1.mp3",
+            "airy.mp3": "https://opengameart.org/sites/default/files/airy_0.mp3",
+            "pulse.mp3": "https://opengameart.org/sites/default/files/pulse_0.mp3",
+            "urgent.mp3": "https://opengameart.org/sites/default/files/urgent_0.mp3",
+            "hover.mp3": "https://opengameart.org/sites/default/files/hover_0.mp3",
+            "victory.mp3": "https://opengameart.org/sites/default/files/victory_4.mp3",
+        }
+        for filename, url in assets.items():
+            folder = sfx_dir if filename in ("hover.mp3", "victory.mp3") else music_dir
+            path = os.path.join(folder, filename)
+            if not os.path.isfile(path):
+                try:
+                    request = urllib.request.Request(
+                        url, headers={"User-Agent": "AETHERFALL-Game/2.3"}
+                    )
+                    with urllib.request.urlopen(request, timeout=12) as response:
+                        data = response.read()
+                    if len(data) > 4096:
+                        with open(path, "wb") as audio_file:
+                            audio_file.write(data)
+                except Exception as error:
+                    print("Audio-Download uebersprungen (%s): %s" % (filename, error))
 
-        # Fallbacks halten das Spiel startbar, falls der MP3-Decoder fehlt.
+        self.music_intro = self._load_sound(
+            os.path.join(music_dir, "transmission.mp3"), is_music=True, loop=False
+        ) if os.path.isfile(os.path.join(music_dir, "transmission.mp3")) else None
+        self.music_menu = self._load_sound(
+            os.path.join(music_dir, "title.mp3"), is_music=True, loop=True
+        ) if os.path.isfile(os.path.join(music_dir, "title.mp3")) else None
+        self.music_ambient = self._load_sound(
+            os.path.join(music_dir, "sector.mp3"), is_music=True, loop=True
+        ) if os.path.isfile(os.path.join(music_dir, "sector.mp3")) else None
+
+        # Fallback-Musik, falls kein Netzwerk oder kein MP3-Decoder verfuegbar ist.
         if self.music_intro is None:
-            p_intro = self._write_wav("intro_music_fallback.wav", _synth_intro_music())
-            self.music_intro = self._load_sound(p_intro, is_music=True, loop=False)
+            p = self._write_wav("intro_music_fallback.wav", _synth_intro_music())
+            self.music_intro = self._load_sound(p, is_music=True, loop=False)
         if self.music_ambient is None:
-            p_ambient = self._write_wav("ambient_music_fallback.wav", _synth_ambient_music())
-            self.music_ambient = self._load_sound(p_ambient, is_music=True, loop=True)
-            print("AETHERFALL Audio: sector.mp3 konnte nicht geladen werden. "
-                  "Pruefe, ob das Panda3D-Modul p3ffmpeg installiert ist.")
+            p = self._write_wav("ambient_music_fallback.wav", _synth_ambient_music())
+            self.music_ambient = self._load_sound(p, is_music=True, loop=True)
+        if self.music_menu is None:
+            self.music_menu = self.music_ambient
 
-        # Diese Sounds sind echte, separate OGG-Dateien.
-        asset_sfx = {
-            "ui_click": "sfx/button1.ogg",
-            "ui_confirm": "sfx/on.ogg",
-            "relay": "sfx/complete.ogg",
-            "shard": "sfx/on.ogg",
-            "locked": "sfx/beep_02.ogg",
-            "portal_open": "sfx/shield_regen_se.wav",
-            "save": "sfx/terminal_se.wav",
-            "mission_clear": "sfx/mission_clear_se.wav",
-            "intro_pulse": "sfx/on.ogg",
-            "intro_signal": "sfx/beep_02.ogg",
-            "intro_whoosh": "sfx/complete.ogg",
-            "intro_impact": "sfx/complete.ogg",
-            "footstep_0": "footsteps/footstep00.ogg",
-            "footstep_1": "footsteps/footstep02.ogg",
-            "footstep_2": "footsteps/footstep06.ogg",
-            "footstep_3": "footsteps/footstep09.ogg",
-        }
-        generated_sfx = ("scan", "jump")
         self.sfx = {}
-
-        for name, relative_path in asset_sfx.items():
-            full_path = os.path.join(self.audio_asset_dir, *relative_path.split("/"))
-            if os.path.isfile(full_path):
-                self.sfx[name] = self._load_sound(full_path, is_music=False, loop=False)
-
-        for name in generated_sfx:
-            path = self._write_wav("sfx_%s.wav" % name, _synth_sfx(name))
-            self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
-
-        # Fallbacks fuer einzelne fehlende OGG-Dateien.
-        fallback_map = {
-            "ui_click": "intro_pulse", "ui_confirm": "save",
-            "relay": "relay", "shard": "shard", "locked": "locked",
-            "portal_open": "portal_open", "save": "save", "mission_clear": "save",
-            "intro_pulse": "intro_pulse", "intro_signal": "locked",
-            "intro_whoosh": "portal_open", "intro_impact": "portal_open",
+        sound_files = {
+            "ui_click": "hover.mp3",
+            "ui_confirm": "victory.mp3",
+            "mission_clear": "victory.mp3",
         }
-        for name, fallback_name in fallback_map.items():
-            if self.sfx.get(name) is None:
-                path = self._write_wav("sfx_%s_fallback.wav" % name, _synth_sfx(fallback_name))
+        for name, filename in sound_files.items():
+            path = os.path.join(sfx_dir, filename)
+            if os.path.isfile(path):
                 self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
 
+        # Eigene, tiefere Gameplay-Effekte bleiben als Offline-Fallback verfuegbar.
+        fallback_map = {
+            "relay": "relay", "shard": "shard", "locked": "locked",
+            "portal_open": "portal_open", "intro_pulse": "intro_pulse",
+            "intro_signal": "intro_signal", "intro_whoosh": "intro_whoosh",
+            "intro_impact": "intro_impact", "scan": "scan", "jump": "jump",
+            "save": "save", "footstep_0": "jump", "footstep_1": "jump",
+            "footstep_2": "jump", "footstep_3": "jump",
+        }
+        for name, kind in fallback_map.items():
+            if name not in self.sfx:
+                path = self._write_wav("sfx_%s_fallback.wav" % name, _synth_sfx(kind))
+                self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
         self.apply_audio_volumes()
 
 
     def apply_audio_volumes(self):
         m_vol = clamp(self.music_volume, 0.0, 1.0)
-        for m in (self.music_intro, self.music_ambient):
+        for m in (self.music_intro, self.music_menu, self.music_ambient):
             if m is not None:
                 m.setVolume(m_vol)
         s_vol = clamp(self.sfx_volume, 0.0, 1.0)
@@ -911,7 +927,8 @@ class AetherfallGame(ShowBase):
                 snd.setVolume(s_vol)
 
     def play_music(self, track, restart=False):
-        target = self.music_intro if track == "intro" else self.music_ambient
+        target = (self.music_intro if track == "intro" else
+                  self.music_menu if track == "menu" else self.music_ambient)
         if target is None:
             return
         if self.active_music is not None and self.active_music is not target:
@@ -1587,7 +1604,7 @@ class AetherfallGame(ShowBase):
         self.unlock_mouse()
         self.mode = "menu"
         self.go_space_mode()
-        self.play_music("ambient", restart=False)
+        self.play_music("menu", restart=False)
         if not from_intro:
             self.menu_t = 0.0
         self.add_side_panel()
