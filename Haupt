@@ -22,6 +22,7 @@ import struct
 import tempfile
 import traceback
 import urllib.request
+import zipfile
 
 from panda3d.core import (
     loadPrcFileData, Vec3, Vec4, Point3, ClockObject,
@@ -852,9 +853,10 @@ class AetherfallGame(ShowBase):
             "urgent.mp3": "https://opengameart.org/sites/default/files/urgent_0.mp3",
             "hover.mp3": "https://opengameart.org/sites/default/files/hover_0.mp3",
             "victory.mp3": "https://opengameart.org/sites/default/files/victory_4.mp3",
+            "kenney_sci_fi_sounds.zip": "https://opengameart.org/sites/default/files/sci-fi_sounds.zip",
         }
         for filename, url in assets.items():
-            folder = sfx_dir if filename in ("hover.mp3", "victory.mp3") else music_dir
+            folder = sfx_dir if filename in ("hover.mp3", "victory.mp3", "kenney_sci_fi_sounds.zip") else music_dir
             path = os.path.join(folder, filename)
             if not os.path.isfile(path):
                 try:
@@ -868,6 +870,26 @@ class AetherfallGame(ShowBase):
                             audio_file.write(data)
                 except Exception as error:
                     print("Audio-Download uebersprungen (%s): %s" % (filename, error))
+
+        # Das Kenney-Sci-Fi-Paket enthaelt 70 echte OGG-Effekte (CC0).
+        # ZIP-Pfade werden auf das Audio-Verzeichnis begrenzt.
+        sfx_archive = os.path.join(sfx_dir, "kenney_sci_fi_sounds.zip")
+        if os.path.isfile(sfx_archive):
+            try:
+                with zipfile.ZipFile(sfx_archive, "r") as archive:
+                    for member in archive.infolist():
+                        if not member.filename.lower().endswith(".ogg"):
+                            continue
+                        basename = os.path.basename(member.filename)
+                        if not basename:
+                            continue
+                        target = os.path.join(sfx_dir, "kenney", basename)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        if not os.path.isfile(target):
+                            with archive.open(member) as source, open(target, "wb") as dest:
+                                dest.write(source.read())
+            except Exception as error:
+                print("Kenney-Soundpaket konnte nicht entpackt werden:", error)
 
         self.music_intro = self._load_sound(
             os.path.join(music_dir, "transmission.mp3"), is_music=True, loop=False
@@ -890,6 +912,23 @@ class AetherfallGame(ShowBase):
             self.music_menu = self.music_ambient
 
         self.sfx = {}
+        # Echte CC0-Sci-Fi-Effekte nach Dateinamen den Spielaktionen zuordnen.
+        kenney_files = []
+        kenney_dir = os.path.join(sfx_dir, "kenney")
+        if os.path.isdir(kenney_dir):
+            for filename in sorted(os.listdir(kenney_dir)):
+                if filename.lower().endswith(".ogg"):
+                    path = os.path.join(kenney_dir, filename)
+                    sound = self._load_sound(path, is_music=False, loop=False)
+                    if sound is not None:
+                        kenney_files.append((filename.lower(), sound))
+
+        def find_kenney_sound(words, avoid=()):
+            for filename, sound in kenney_files:
+                if any(word in filename for word in words) and not any(bad in filename for bad in avoid):
+                    return sound
+            return None
+
         sound_files = {
             "ui_click": "hover.mp3",
             "ui_confirm": "victory.mp3",
@@ -899,6 +938,20 @@ class AetherfallGame(ShowBase):
             path = os.path.join(sfx_dir, filename)
             if os.path.isfile(path):
                 self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
+
+        # Reale, separate Sci-Fi-Sounds fuer die zentralen Aktionen.
+        real_sfx = {
+            "scan": (("scan", "radar", "sweep", "scanner"), ()),
+            "relay": (("powerup", "power_up", "activate", "energy", "charge"), ("laser",)),
+            "shard": (("pickup", "collect", "item", "crystal", "gem"), ()),
+            "portal_open": (("warp", "teleport", "portal", "shield", "engine"), ()),
+            "locked": (("error", "deny", "negative", "failure"), ()),
+            "jump": (("jump", "boost", "thruster", "engine"), ()),
+        }
+        for action, (words, avoid) in real_sfx.items():
+            sound = find_kenney_sound(words, avoid)
+            if sound is not None:
+                self.sfx[action] = sound
 
         # Eigene, tiefere Gameplay-Effekte bleiben als Offline-Fallback verfuegbar.
         fallback_map = {
@@ -935,7 +988,7 @@ class AetherfallGame(ShowBase):
             self.active_music.stop()
         self.active_music = target
         target.setVolume(clamp(self.music_volume, 0.0, 1.0))
-        target.setLoop(track == "ambient")
+        target.setLoop(track in ("ambient", "menu"))
         if restart or target.status() != target.PLAYING:
             target.stop()
             target.setTime(0.0)
