@@ -1,4 +1,5 @@
 """Headless smoke test for AETHERFALL 4.2."""
+import json
 import os
 import tempfile
 import sys
@@ -12,7 +13,7 @@ os.environ["HOME"] = _home
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pygame
-from AETHERFALL import Game
+from AETHERFALL import Game, SAVE
 
 game = Game()
 assert len(game.beacons) == 3
@@ -105,6 +106,22 @@ game.click_pause(game.pause_widgets["resume"].center)
 assert game.state == "playing"
 game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_h))
 assert game.state == "playing"
+
+# v4.0 saves keep shrine/material progress but reset outdated world-node IDs.
+SAVE.write_text(json.dumps({
+    "version": 5,
+    "player": {"x": 500, "y": 1150},
+    "shrines": [0],
+    "gathered": [0, 14, 30, 45],
+    "resources": {"wood": 6, "stone": 4, "herb": 3, "seed": 1},
+    "play_time": 120,
+    "tutorial_done": True
+}), encoding="utf-8")
+game.load(quiet=True)
+assert game.activated == {0}
+assert game.collected == set()
+assert game.echoes == set()
+assert game.resources["wood"] == 6
 
 pygame.quit()
 print("AETHERFALL 4.2 smoke test: OK")
