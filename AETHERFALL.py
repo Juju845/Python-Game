@@ -1079,7 +1079,7 @@ class Game:
         info_w = min(int(w * .275), int(420 * scale))
         info_x = w - info_w - int(42 * scale)
         info_y = int(h * .245)
-        info_h = int(h * .30)
+        info_h = int(h * .36)
         self.panel((info_x, info_y, info_w, info_h), 210, (156, 169, 110))
         self.text(self.screen, "DIE GESCHICHTE", (info_x + 24, info_y + 22),
                   10, (224, 221, 175), bold=True)
