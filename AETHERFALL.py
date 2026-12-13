@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AETHERFALL 4.0: Das Flüstern des Waldes — 2D forest adventure (pygame-ce)."""
+"""AETHERFALL 4.2: Das Flüstern des Waldes — 2D forest adventure (pygame-ce)."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
-VERSION = "4.0.0"
+VERSION = "4.2.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
