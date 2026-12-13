@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AETHERFALL 4.3: Das Flüstern des Waldes — 2D exploration and rune-memory adventure."""
+"""AETHERFALL 4.5: Das Flüstern des Waldes — caves, wildlife and hidden mechanisms."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
-VERSION = "4.4.0"
+VERSION = "4.5.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
@@ -422,6 +422,34 @@ class Game:
             {"id": 2, "name": "FLÜSTERLICHTUNG", "pos": (300, 1740), "zone": 0,
              "kind": "glade", "lore": "Im Wind klingt die Stimme des Waldes."}
         ]
+        self.caves = [
+            {"id": 0, "name": "WURZELGROTTE", "pos": (835, 1865), "zone": 0,
+             "clue": "WANDINSCHRIFT: Erst die WURZEL, dann der MOND, zuletzt die WELLE.",
+             "sequence": (1, 0, 2),
+             "lore": "Tief unter Dämmerhain hält ein alter Wurzelknoten das Licht zusammen."},
+            {"id": 1, "name": "HALLE DER ECHOS", "pos": (1905, 430), "zone": 1,
+             "clue": "WANDINSCHRIFT: Folge zuerst der WELLE, dann dem STERN, zuletzt der WURZEL.",
+             "sequence": (2, 3, 1),
+             "lore": "Die Moosruinen bewahren die Erinnerung an den ersten Hüter."}
+        ]
+        self.secret_caches = [
+            {"id": 0, "name": "VERGESSENE TRUHE", "pos": (445, 2040), "zone": 0,
+             "lore": "Jemand hat hier Samen für eine Zeit versteckt, in der der Wald sie braucht."},
+            {"id": 1, "name": "VERSUNKENES PÄCKCHEN", "pos": (1450, 860), "zone": 1,
+             "lore": "Die Zeichen auf dem Stoff stammen aus der Zeit vor den Resonanzschreinen."},
+            {"id": 2, "name": "UFERKISTE", "pos": (2850, 1880), "zone": 2,
+             "lore": "Das Wasser hat diese kleine Gabe über viele Jahre bewahrt."}
+        ]
+        self.discovered_caves = set()
+        self.solved_caves = set()
+        self.cave_rewards_claimed = set()
+        self.found_secrets = set()
+        self.current_cave = None
+        self.cave_player = {"x": 145.0, "y": 555.0}
+        self.cave_progress = {}
+        self.cave_glyphs = ((0, (390, 375)), (1, (625, 280)),
+                            (2, (860, 375)), (3, (625, 480)))
+        self.animals = []
         self.activated = set()
         self.collected = set()
         self.echoes = set()
@@ -849,6 +877,8 @@ class Game:
         safe.extend((b["pos"], 145) for b in self.beacons)
         safe.extend((n["pos"], 95) for n in self.npcs)
         safe.extend((landmark["pos"], 150) for landmark in self.landmarks)
+        safe.extend((cave["pos"], 132) for cave in self.caves)
+        safe.extend((cache["pos"], 108) for cache in self.secret_caches)
 
         route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
                  (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
@@ -963,6 +993,39 @@ class Game:
                     "variant": mark_rng.randrange(4),
                     "phase": mark_rng.random() * math.tau
                 })
+
+        animal_rng = random.Random(4505)
+        animal_profiles = (
+            ("deer", "fox", "rabbit", "bird", "rabbit", "deer"),
+            ("fox", "rabbit", "bird", "deer", "moth", "rabbit"),
+            ("deer", "bird", "fox", "rabbit", "bird", "deer")
+        )
+        self.animals = []
+        animal_id = 0
+        for zone, species_list in enumerate(animal_profiles):
+            left, right = zone_bounds[zone]
+            for species in species_list:
+                for _attempt in range(180):
+                    x = animal_rng.randrange(left + 70, right - 70)
+                    y = animal_rng.randrange(90, WORLD[1] - 90)
+                    if any(dist((x, y), pos) < radius for pos, radius in safe):
+                        continue
+                    if any(dist((x, y), item["rect"].center) < item["size"] + 48
+                           for item in self.obstacles):
+                        continue
+                    self.animals.append({
+                        "id": animal_id, "species": species,
+                        "x": float(x), "y": float(y),
+                        "home_left": left + 55, "home_right": right - 55,
+                        "angle": animal_rng.random() * math.tau,
+                        "phase": animal_rng.random() * math.tau,
+                        "timer": animal_rng.uniform(.2, 2.0),
+                        "target": (float(x), float(y)),
+                        "mode": "roam"
+                    })
+                    animal_id += 1
+                    break
+
     def notice(self, message, duration=3.0):
         self.banner = message
         self.banner_t = duration
@@ -996,12 +1059,16 @@ class Game:
             pass
     def save(self, quiet=False):
         data = {
-            "version": 8,
+            "version": 9,
             "player": {"x": self.player["x"], "y": self.player["y"]},
             "shrines": sorted(self.activated),
             "gathered": sorted(self.collected),
             "echoes": sorted(self.echoes),
             "landmarks": sorted(self.discovered_landmarks),
+            "caves_discovered": sorted(self.discovered_caves),
+            "caves_solved": sorted(self.solved_caves),
+            "cave_rewards": sorted(self.cave_rewards_claimed),
+            "secrets_found": sorted(self.found_secrets),
             "resources": self.resources,
             "play_time": self.play_time,
             "tutorial_done": self.tutorial_done
@@ -1051,6 +1118,29 @@ class Game:
                     int(i) for i in data.get("landmarks", [])
                     if str(i).isdigit() and 0 <= int(i) < len(self.landmarks)
                 }
+            self.discovered_caves = set()
+            self.solved_caves = set()
+            self.cave_rewards_claimed = set()
+            self.found_secrets = set()
+            if save_version >= 9:
+                self.discovered_caves = {
+                    int(i) for i in data.get("caves_discovered", [])
+                    if str(i).isdigit() and 0 <= int(i) < len(self.caves)
+                }
+                self.solved_caves = {
+                    int(i) for i in data.get("caves_solved", [])
+                    if str(i).isdigit() and 0 <= int(i) < len(self.caves)
+                }
+                self.cave_rewards_claimed = {
+                    int(i) for i in data.get("cave_rewards", [])
+                    if str(i).isdigit() and 0 <= int(i) < len(self.caves)
+                }
+                self.found_secrets = {
+                    int(i) for i in data.get("secrets_found", [])
+                    if str(i).isdigit() and 0 <= int(i) < len(self.secret_caches)
+                }
+            self.cave_progress = {}
+            self.current_cave = None
             loaded = data.get("resources", {})
             self.resources = {
                 key: max(0, min(99, int(loaded.get(key, 0))))
@@ -1074,10 +1164,156 @@ class Game:
         candidates.extend((dist(player_pos, landmark["pos"]), "landmark", landmark)
                           for landmark in self.landmarks
                           if landmark["id"] not in self.discovered_landmarks)
+        candidates.extend((dist(player_pos, cave["pos"]), "cave", cave)
+                          for cave in self.caves
+                          if cave["id"] not in self.cave_rewards_claimed)
+        candidates.extend((dist(player_pos, cache["pos"]), "secret", cache)
+                          for cache in self.secret_caches
+                          if self.scan_t > 0 and cache["id"] not in self.found_secrets)
         if len(self.activated) == len(self.beacons):
             candidates.append((dist(player_pos, (3100, 1150)), "heart",
                                {"name": "HERZBAUM", "pos": (3100, 1150)}))
         return min(candidates, key=lambda item: item[0]) if candidates else None
+
+    def enter_cave(self, cave):
+        self.current_cave = cave["id"]
+        self.discovered_caves.add(cave["id"])
+        self.cave_player = {"x": 145.0, "y": 555.0}
+        self.state = "cave"
+        self.keys.clear()
+        self.audio.play("complete")
+        self.notice(cave["name"] + " · " + cave["lore"], 4.5)
+        self.save(quiet=True)
+
+    def exit_cave(self):
+        if self.state != "cave":
+            return
+        cave = next((item for item in self.caves if item["id"] == self.current_cave), None)
+        self.current_cave = None
+        self.state = "playing"
+        self.keys.clear()
+        self.center_camera()
+        self.notice("Zurück im Aetherwald.", 2.5)
+        if cave:
+            self.save(quiet=True)
+
+    def move_cave(self, dt):
+        dx = int(pygame.K_d in self.keys or pygame.K_RIGHT in self.keys)
+        dx -= int(pygame.K_a in self.keys or pygame.K_LEFT in self.keys)
+        dy = int(pygame.K_s in self.keys or pygame.K_DOWN in self.keys)
+        dy -= int(pygame.K_w in self.keys or pygame.K_UP in self.keys)
+        if not (dx or dy):
+            return
+        magnitude = math.hypot(dx, dy)
+        speed = 305.0 if pygame.K_LSHIFT in self.keys or pygame.K_RSHIFT in self.keys else 235.0
+        self.cave_player["x"] = clamp(
+            self.cave_player["x"] + dx / magnitude * speed * dt, 78, 1200)
+        self.cave_player["y"] = clamp(
+            self.cave_player["y"] + dy / magnitude * speed * dt, 190, 620)
+
+    def interact_cave(self):
+        cave = next((item for item in self.caves if item["id"] == self.current_cave), None)
+        if cave is None:
+            self.exit_cave()
+            return
+        here = (self.cave_player["x"], self.cave_player["y"])
+        if dist(here, (120, 555)) < 100:
+            self.exit_cave()
+            return
+        if dist(here, (1135, 555)) < 104:
+            if cave["id"] not in self.solved_caves:
+                self.notice("Die Truhe ist versiegelt. Löse zuerst das Runenrätsel.", 3.0)
+                return
+            if cave["id"] not in self.cave_rewards_claimed:
+                self.cave_rewards_claimed.add(cave["id"])
+                self.resources["seed"] = min(99, self.resources["seed"] + 2)
+                self.resources["herb"] = min(99, self.resources["herb"] + 1)
+                self.audio.play("complete")
+                self.notice("TRUHE GEÖFFNET  ·  +2 LICHT-SAMEN  ·  +1 WALDKRAUT", 4.0)
+                self.save(quiet=True)
+            else:
+                self.notice("Die Truhe ist leer. Du hast ihre Gabe bereits geborgen.", 2.8)
+            return
+        nearby = [(dist(here, pos), rune) for rune, pos in self.cave_glyphs]
+        distance, rune = min(nearby, key=lambda item: item[0])
+        if distance > 86:
+            self.notice("Hier ist nichts zum Untersuchen. Suche die leuchtenden Runen.", 2.5)
+            return
+        progress = self.cave_progress.get(cave["id"], 0)
+        if cave["id"] in self.solved_caves:
+            self.notice("Die Runen sind bereits in Harmonie.", 2.4)
+            return
+        expected = cave["sequence"][progress]
+        rune_names = ("MOND", "WURZEL", "WELLE", "STERN")
+        if rune == expected:
+            progress += 1
+            self.cave_progress[cave["id"]] = progress
+            self.audio.play("on")
+            self.notice(rune_names[rune] + " · RICHTIG  ·  " +
+                        str(progress) + "/3 ZEICHEN", 2.4)
+            if progress >= len(cave["sequence"]):
+                self.solved_caves.add(cave["id"])
+                self.cave_progress[cave["id"]] = len(cave["sequence"])
+                self.audio.play("complete")
+                self.notice("DIE RUNEN SIND ERWACHT · DIE TRUHE IST ENTRIEGELT", 4.0)
+                self.save(quiet=True)
+        else:
+            self.cave_progress[cave["id"]] = 0
+            self.audio.play("beep_02")
+            self.notice("FALSCHE RESONANZ · DIE REIHENFOLGE BEGINNT VON VORN", 3.0)
+
+    def open_secret(self, cache):
+        if cache["id"] in self.found_secrets:
+            return
+        self.found_secrets.add(cache["id"])
+        self.resources["seed"] = min(99, self.resources["seed"] + 1)
+        self.resources["herb"] = min(99, self.resources["herb"] + 1)
+        self.audio.play("complete")
+        self.notice(cache["name"] + " · +1 LICHT-SAMEN · +1 WALDKRAUT · " + cache["lore"], 4.8)
+        self.save(quiet=True)
+
+    def update_animals(self, dt):
+        player_pos = (self.player["x"], self.player["y"])
+        for animal in self.animals:
+            pos = (animal["x"], animal["y"])
+            distance = dist(player_pos, pos)
+            fear_radius = {"deer": 235, "fox": 185, "rabbit": 155,
+                           "bird": 145, "moth": 120}.get(animal["species"], 170)
+            animal["phase"] += dt * (5.0 if animal["mode"] == "flee" else 2.0)
+            animal["timer"] -= dt
+            if distance < fear_radius:
+                if animal["mode"] != "flee" or animal["timer"] <= 0:
+                    angle = math.atan2(animal["y"] - self.player["y"],
+                                       animal["x"] - self.player["x"])
+                    animal["target"] = (
+                        clamp(animal["x"] + math.cos(angle) * 260,
+                              animal["home_left"], animal["home_right"]),
+                        clamp(animal["y"] + math.sin(angle) * 260, 55, WORLD[1] - 55)
+                    )
+                    animal["timer"] = .65
+                animal["mode"] = "flee"
+                speed = 175.0 if animal["species"] in ("deer", "fox") else 145.0
+            else:
+                if animal["mode"] == "flee":
+                    animal["mode"] = "roam"
+                    animal["timer"] = 0.0
+                if animal["timer"] <= 0 or dist(pos, animal["target"]) < 18:
+                    animal["target"] = (
+                        random.uniform(animal["home_left"], animal["home_right"]),
+                        random.uniform(65, WORLD[1] - 65)
+                    )
+                    animal["timer"] = random.uniform(1.5, 4.2)
+                speed = {"deer": 48.0, "fox": 58.0, "rabbit": 42.0,
+                         "bird": 36.0, "moth": 25.0}.get(animal["species"], 40.0)
+            tx, ty = animal["target"]
+            vx, vy = tx - animal["x"], ty - animal["y"]
+            length = math.hypot(vx, vy)
+            if length > 2:
+                animal["angle"] = math.atan2(vy, vx)
+                step = min(length, speed * dt)
+                animal["x"] += vx / length * step
+                animal["y"] += vy / length * step
+
     def burst(self, position, colour, count=36, power=1.0):
         for _ in range(count):
             self.particles.append(Particle(position[0], position[1], colour, power))
@@ -1181,6 +1417,10 @@ class Game:
             self.notice(obj["name"] + " ENTDECKT  ·  " + obj["lore"], 4.8)
             self.burst(obj["pos"], (191, 207, 135), 30, 0.55)
             self.save(quiet=True)
+        elif kind == "cave":
+            self.enter_cave(obj)
+        elif kind == "secret":
+            self.open_secret(obj)
         elif kind == "shrine":
             self.start_trial(obj)
         elif kind == "npc":
@@ -1205,10 +1445,13 @@ class Game:
         self.scan_t = 6.0
         self.scan_cd = 14.0
         self.audio.play("complete")
-        self.notice("ECHOSUCHER AKTIV  ·  VERBORGENE ERINNERUNGEN LEUCHTEN AUF", 3.2)
+        self.notice("ECHOSUCHER AKTIV  ·  ECHOS UND VERBORGENE TRUHEN LEUCHTEN AUF", 3.6)
         for node in self.gather_nodes:
             if node["type"] == "echo" and node["id"] not in self.collected:
                 self.burst(node["pos"], (119, 195, 226), 7, 0.28)
+        for cache in self.secret_caches:
+            if cache["id"] not in self.found_secrets:
+                self.burst(cache["pos"], (215, 187, 116), 8, 0.26)
     def move(self, dt):
         dx = int(pygame.K_d in self.keys or pygame.K_RIGHT in self.keys)
         dx -= int(pygame.K_a in self.keys or pygame.K_LEFT in self.keys)
@@ -1300,12 +1543,16 @@ class Game:
         if self.state == "trial":
             self.update_trial(dt)
             return
+        if self.state == "cave":
+            self.move_cave(dt)
+            return
         if self.state != "playing":
             return
 
         self.play_time += dt
         self.autosave_timer += dt
         self.move(dt)
+        self.update_animals(dt)
         target_x = clamp(self.player["x"] - self.screen.get_width() / 2,
                          0, max(0, WORLD[0] - self.screen.get_width()))
         target_y = clamp(self.player["y"] - self.screen.get_height() / 2,
