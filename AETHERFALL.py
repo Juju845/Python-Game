@@ -28,7 +28,7 @@ class Audio:
   self.ok=False; self.muted=False; self.volume=.55; self.sounds={}
   try:
    pygame.mixer.init(frequency=44100,size=-16,channels=2,buffer=512); self.ok=True
-   for name in ("button1","on","complete","beep_02","terminal_se","mission_clear_se","footstep00","footstep02","footstep06","footstep09"):
+   for name in ("button1","on","complete","beep_02","terminal_se","mission_clear_se","shield_regen_se","footstep00","footstep02","footstep06","footstep09"):
     for ext in (".ogg",".wav"):
      p=(AUDIO/"footsteps"/(name+".ogg")) if name.startswith("footstep") else (AUDIO/"sfx"/(name+ext))
      if p.exists():
@@ -89,7 +89,7 @@ class Game:
   self.activated=set(); self.collected=set(); self.read=set(); self.obstacles=[]; self.decor=[]
   self.particles=[]; self.scan_t=0; self.banner=""; self.banner_t=0; self.tutorial_step=0
   self.tutorial_done=False; self.tutorial=True; self.show_fps=False; self.play_time=0; self.distance=0; self.footstep_t=0
-  self.make_world(); self.load(quiet=True)
+  self.make_world(); self.load(quiet=True); self.load_settings()
  def font(self,n,b=False):
   k=(n,b)
   if k not in self.fonts:self.fonts[k]=pygame.font.SysFont("dejavusans",n,bold=b)
@@ -100,13 +100,25 @@ class Game:
   x,y,w,h=r; q=pygame.Surface((w,h),pygame.SRCALPHA); q.fill((*C["panel"],alpha)); self.screen.blit(q,(x,y))
   pygame.draw.rect(self.screen,C["line"],r,1,border_radius=9)
  def make_world(self):
-  rng=random.Random(44); safe=[(b["pos"],105) for b in self.beacons]+[(m["pos"],65) for m in self.memories]
+  rng=random.Random(44); safe=[((500,1150),150)]+[(b["pos"],105) for b in self.beacons]+[(m["pos"],65) for m in self.memories]+[(n["pos"],75) for n in self.npcs]
   for _ in range(245):
    x=rng.randrange(70,WORLD[0]-70); y=rng.randrange(70,WORLD[1]-70)
    if any(dist((x,y),p)<r for p,r in safe):continue
    size=rng.randrange(16,50); self.obstacles.append({"rect":pygame.Rect(x-size,y-size,size*2,size*2),"kind":rng.choice(("rock","tree","crystal","ruin")),"size":size})
   for _ in range(1600):self.decor.append((rng.randrange(WORLD[0]),rng.randrange(WORLD[1]),rng.randrange(1,4),rng.randrange(3)))
  def notice(self,t,d=3):self.banner=t;self.banner_t=d
+ def save_settings(self):
+  data={"volume":self.audio.volume,"muted":self.audio.muted,"tutorial":self.tutorial,"show_fps":self.show_fps}
+  try:
+   p=Path.home()/".aetherfall_settings.json";tmp=p.with_suffix(".tmp");tmp.write_text(json.dumps(data,indent=2),encoding="utf-8");tmp.replace(p)
+  except OSError:pass
+ def load_settings(self):
+  try:
+   d=json.loads((Path.home()/".aetherfall_settings.json").read_text(encoding="utf-8"))
+   self.audio.set_volume(float(clamp(float(d.get("volume",.55)),0,1)));self.audio.muted=bool(d.get("muted",False))
+   self.tutorial=bool(d.get("tutorial",True));self.show_fps=bool(d.get("show_fps",False))
+   if self.audio.ok:pygame.mixer.music.set_volume(0 if self.audio.muted else self.audio.volume*.42)
+  except (OSError,ValueError,TypeError,json.JSONDecodeError):pass
  def save(self,quiet=False):
   data={"version":3,"player":{"x":self.player["x"],"y":self.player["y"]},"beacons":sorted(self.activated),
    "memories":sorted(self.collected),"read":sorted(self.read),"play_time":self.play_time,"tutorial_done":self.tutorial_done}
@@ -122,7 +134,7 @@ class Game:
    self.player["x"]=clamp(float(p.get("x",500)),25,WORLD[0]-25);self.player["y"]=clamp(float(p.get("y",1150)),25,WORLD[1]-25)
    self.activated={int(i) for i in d.get("beacons",[]) if 0<=int(i)<6}
    self.collected={int(i) for i in d.get("memories",[]) if 0<=int(i)<8}
-   self.read=set(d.get("read",[]));self.play_time=float(d.get("play_time",0));self.tutorial_done=bool(d.get("tutorial_done",False))
+   self.read={int(i) for i in d.get("read",[]) if str(i).isdigit() and 0<=int(i)<8};self.play_time=max(0.0,float(d.get("play_time",0)));self.tutorial_done=bool(d.get("tutorial_done",False))
    if not quiet:self.notice("SPIELSTAND GELADEN.")
   except (OSError,ValueError,TypeError,json.JSONDecodeError):
    if not quiet:self.notice("Spielstand konnte nicht gelesen werden.")
@@ -131,6 +143,7 @@ class Game:
   a += [(dist(p,b["pos"]),"beacon",b) for b in self.beacons if b["id"] not in self.activated]
   a += [(dist(p,m["pos"]),"memory",m) for m in self.memories if m["id"] not in self.collected]
   a += [(dist(p,n["pos"]),"npc",n) for n in self.npcs]
+  if len(self.activated)==6 and len(self.collected)==8:a.append((dist(p,(3100,1150)),"portal",{"name":"LETZTES TOR","pos":(3100,1150)}))
   return min(a,key=lambda z:z[0]) if a else None
  def interact(self):
   t=self.nearest()
@@ -142,7 +155,8 @@ class Game:
    self.save(True)
   elif kind=="memory":
    self.collected.add(o["id"]);self.active_memory=o;self.state="memory";self.audio.play("terminal_se");self.save(True)
-  else:self.notice(o["name"]+": "+o["line"],5);self.audio.play("beep_02")
+  elif kind=="npc":self.notice(o["name"]+": "+o["line"],5);self.audio.play("beep_02")
+  elif kind=="portal":self.state="victory";self.audio.play("mission_clear_se");self.save(True)
  def scan(self):
   if self.scan_t>0:return
   self.scan_t=4.2;self.audio.play("beep_02");self.notice("PULSSCANNER AKTIV  •  Offene Signale markiert.")
@@ -161,7 +175,11 @@ class Game:
    bx=pygame.Rect(nx-14,oy-12,28,24);by=pygame.Rect(ox-14,ny-12,28,24)
    if not any(o["rect"].colliderect(bx) for o in self.obstacles):p["x"]=nx
    if not any(o["rect"].colliderect(by) for o in self.obstacles):p["y"]=ny
-  p["face"]=(dx,dy);p["walk"]+=dt*(12 if sprint else 8);self.distance+=speed*dt\n  self.footstep_t-=dt\n  if self.footstep_t<=0:\n   self.audio.play(random.choice(("footstep00","footstep02","footstep06","footstep09")))\n   self.footstep_t=.36 if sprint else .48
+  p["face"]=(dx,dy);p["walk"]+=dt*(12 if sprint else 8);self.distance+=speed*dt
+  self.footstep_t-=dt
+  if self.footstep_t<=0:
+   self.audio.play(random.choice(("footstep00","footstep02","footstep06","footstep09")))
+   self.footstep_t=.36 if sprint else .48
  def update(self,dt):
   self.timer+=dt
   if self.state=="intro" and self.timer>7:self.state="menu";self.timer=0
@@ -176,7 +194,8 @@ class Game:
    if self.tutorial_step==0 and self.distance>80:self.tutorial_step=1
    elif self.tutorial_step==1 and self.scan_t>0:self.tutorial_step=2
    elif self.tutorial_step==2 and self.activated:self.tutorial_step=3
-   elif self.tutorial_step==3 and self.collected:self.tutorial_step=4\n  if self.tutorial_step>=4:self.tutorial_done=True
+   elif self.tutorial_step==3 and self.collected:self.tutorial_step=4
+  if self.tutorial_step>=4:self.tutorial_done=True
  def draw_world(self):
   s=self.screen;w,h=s.get_size();cx,cy=self.camera;s.fill(C["bg"])
   for z in ZONES:
@@ -224,8 +243,8 @@ class Game:
     if b["id"] not in self.activated:pygame.draw.circle(s,C["gold"],(int(b["pos"][0]-cx),int(b["pos"][1]-cy)),24,2)
    for m in self.memories:
     if m["id"] not in self.collected:pygame.draw.circle(s,C["pink"],(int(m["pos"][0]-cx),int(m["pos"][1]-cy)),18,2)
-  if len(self.activated)==6:
-   x,y=3100-cx,1150-cy;pygame.draw.ellipse(s,(28,75,94),(x-40,y-68,80,136),4);pygame.draw.ellipse(s,C["cyan"],(x-30,y-58,60,116),2)
+  x,y=3100-cx,1150-cy;portal_col=C["cyan"] if len(self.activated)==6 and len(self.collected)==8 else (76,105,120)
+  pygame.draw.ellipse(s,(28,75,94),(x-40,y-68,80,136),4);pygame.draw.ellipse(s,portal_col,(x-30,y-58,60,116),2)
  def draw_hud(self):
   s=self.screen;w,h=s.get_size();self.panel((18,18,310,100),210)
   self.text(s,"EXPEDITION  /  AETHERFALL",(34,30),13,C["cyan"],bold=True)
@@ -279,8 +298,11 @@ class Game:
   elif self.state=="credits":self.overlay("CREDITS",["Konzept, Code und prozedurale Grafik: Northstar Interactive","Musik und Soundeffekte: AUDIO_CREDITS.md","Engine: Python + pygame-ce","Danke fürs Spielen."])
   elif self.state=="paused":self.overlay("PAUSE",["Deine Expedition ist angehalten.","ENTER — Weiter","F5 — Speichern","H — Hauptmenü"])
   elif self.state=="memory":self.overlay(self.active_memory["title"],[self.active_memory["text"],"","ENTER oder ESC — Schließen"])
-  elif self.state=="inventory":self.overlay("EXPEDITIONSLOG",[f"Energiepunkte: {len(self.activated)}/6",f"Erinnerungen: {len(self.collected)}/8",f"Erkundete Strecke: {self.distance/1000:.1f} km",f"Expeditionszeit: {int(self.play_time//60):02d}:{int(self.play_time%60):02d}","Fortschritt wird automatisch gespeichert."])
-  elif self.state=="map":self.overlay("KARTENÜBERSICHT",["LEUCHTWÄLDER — Westen","VERSUNKENE STADT — Zentrum","ASCHEEBENE — Osten","Scanner Q markiert offene Signale."])
+  elif self.state=="inventory":self.overlay("EXPEDITIONSLOG",[f"Energiepunkte: {len(self.activated)}/6",f"Erinnerungen: {len(self.collected)}/8","Ziel 1: Alle sechs Signalpunkte aktivieren.","Ziel 2: Alle acht Erinnerungen finden.","Ziel 3: Das Tor im Osten erreichen.",f"Erkundete Strecke: {self.distance/1000:.1f} km",f"Expeditionszeit: {int(self.play_time//60):02d}:{int(self.play_time%60):02d}","Fortschritt wird automatisch gespeichert."])
+  elif self.state=="archive":
+   lines=[f"{m['id']+1}. {m['title']}: {m['text']}" for m in self.memories if m["id"] in self.collected]
+   self.overlay("ERINNERUNGSARCHIV",lines or ["Noch keine Erinnerungen geborgen.","Suche nach violett leuchtenden Fragmenten."])
+  elif self.state=="map":self.overlay("KARTENÜBERSICHT",[f"Position: {int(self.player['x'])}, {int(self.player['y'])}","LEUCHTWÄLDER — Westen (0–1080)","VERSUNKENE STADT — Zentrum (1080–2140)","ASCHEEBENE — Osten (2140–3200)","Gelb = Signalpunkte, Violett = Erinnerungen.","Q startet den Puls-Scanner."])
   elif self.state=="victory":self.overlay("DAS SIGNAL LEBT",["Du hast alle sechs Energiepunkte reaktiviert.",f"Erinnerungen geborgen: {len(self.collected)}/8","Die Welt beginnt sich zu erinnern.","Danke, dass du AETHERFALL gespielt hast.","ENTER — Neue Expedition"])
  def start_new(self):
   self.player.update({"x":500.,"y":1150.,"stamina":100.,"walk":0.});self.activated=set();self.collected=set();self.read=set();self.play_time=0;self.distance=0
@@ -312,23 +334,25 @@ class Game:
     elif e.key==pygame.K_e:self.interact()
     elif e.key==pygame.K_q:self.scan()
     elif e.key==pygame.K_F5:self.save()
-    elif e.key==pygame.K_F3:self.show_fps=not self.show_fps
+    elif e.key==pygame.K_F3:self.show_fps=not self.show_fps;self.save_settings()
     elif e.key==pygame.K_TAB:self.state="inventory"
     elif e.key==pygame.K_m:self.state="map"
-    elif e.key==pygame.K_j:self.state="inventory"
-    elif e.key==pygame.K_t:self.tutorial=not self.tutorial
+    elif e.key==pygame.K_j:self.state="archive"
+    elif e.key==pygame.K_t:self.tutorial=not self.tutorial;self.save_settings()
     elif e.key==pygame.K_h:self.state="menu"
-   elif self.state in ("paused","inventory","map","memory"):
-    if e.key in (pygame.K_ESCAPE,pygame.K_RETURN,pygame.K_TAB,pygame.K_m,pygame.K_j):
+   elif self.state in ("paused","inventory","archive","map","memory"):
+    if self.state=="paused" and e.key==pygame.K_F5:self.save()
+    elif self.state=="paused" and e.key==pygame.K_h:self.state="menu";self.save(True)
+    elif e.key in (pygame.K_ESCAPE,pygame.K_RETURN,pygame.K_TAB,pygame.K_m,pygame.K_j):
      was_memory=self.state=="memory";self.state="playing"
      if was_memory:self.read.add(self.active_memory["id"]);self.save(True)
    elif self.state in ("settings","controls","credits"):
     if e.key==pygame.K_ESCAPE:self.state="menu"
     elif self.state=="settings":
-     if e.key in (pygame.K_LEFT,pygame.K_DOWN):self.audio.set_volume(self.audio.volume-.05)
-     elif e.key in (pygame.K_RIGHT,pygame.K_UP):self.audio.set_volume(self.audio.volume+.05)
-     elif e.key==pygame.K_m:self.audio.toggle()
-     elif e.key==pygame.K_t:self.tutorial=not self.tutorial
+     if e.key in (pygame.K_LEFT,pygame.K_DOWN):self.audio.set_volume(self.audio.volume-.05);self.save_settings()
+     elif e.key in (pygame.K_RIGHT,pygame.K_UP):self.audio.set_volume(self.audio.volume+.05);self.save_settings()
+     elif e.key==pygame.K_m:self.audio.toggle();self.save_settings()
+     elif e.key==pygame.K_t:self.tutorial=not self.tutorial;self.save_settings()
    elif self.state=="victory" and e.key==pygame.K_RETURN:self.start_new()
   elif e.type==pygame.KEYUP:self.keys.discard(e.key)
  def run(self):
