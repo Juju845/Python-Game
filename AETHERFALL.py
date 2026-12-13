@@ -1735,10 +1735,12 @@ class Game:
         pip_gap = int(23 * scale)
         start_x = rect.centerx - (len(sequence) - 1) * pip_gap // 2
         for index in range(len(sequence)):
-            colour = (225, 220, 166) if (
+            lit = (
                 (self.trial_phase == "input" and index < len(self.trial_input)) or
-                (self.trial_phase == "show" and index <= min(len(sequence) - 1,
-                 int(self.trial_timer / .82))) else (68, 91, 67))
+                (self.trial_phase == "show" and
+                 index <= min(len(sequence) - 1, int(self.trial_timer / .82)))
+            )
+            colour = (225, 220, 166) if lit else (68, 91, 67)
             pygame.draw.circle(self.screen, colour, (start_x + index * pip_gap, pip_y),
                                max(3, int(5 * scale)))
         self.text(self.screen, "PFEILTASTEN ODER RUNEN ANKLICKEN  ·  ESC  ABBRECHEN",
