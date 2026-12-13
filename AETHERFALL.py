@@ -230,6 +230,10 @@ class Game:
         self.distance = 0.0
         self.footstep_t = 0.0
         self.autosave_timer = 0.0
+        self.menu_camera = [0.0, 0.0]
+        self.title_cache = {}
+        self.menu_vignette = None
+        self.make_art_assets()
         self.make_world()
         self.make_glows()
         self.load(quiet=True)
@@ -298,42 +302,31 @@ class Game:
         self.screen.blit(surface, (x, y), special_flags=pygame.BLEND_RGBA_ADD)
 
     def make_world(self):
-        rng = random.Random(4407)
-        safe = [((500, 1150), 160)]
-        safe.extend((b["pos"], 115) for b in self.beacons)
-        safe.extend((m["pos"], 72) for m in self.memories)
-        safe.extend((n["pos"], 86) for n in self.npcs)
-        for _ in range(355):
-            x = rng.randrange(65, WORLD[0] - 65)
-            y = rng.randrange(65, WORLD[1] - 65)
-            if any(dist((x, y), pos) < radius for pos, radius in safe):
+        rng=random.Random(4407)
+        safe=[((500,1150),160)]
+        safe.extend((b["pos"],115) for b in self.beacons)
+        safe.extend((m["pos"],72) for m in self.memories)
+        safe.extend((n["pos"],86) for n in self.npcs)
+        for _ in range(525):
+            x=rng.randrange(65,WORLD[0]-65);y=rng.randrange(65,WORLD[1]-65)
+            if any(dist((x,y),pos)<radius for pos,radius in safe):
                 continue
-            size = rng.randrange(19, 55)
-            kind = rng.choices(("tree", "rock", "crystal", "ruin"),
-                               weights=(45, 28, 12, 15), k=1)[0]
-            self.obstacles.append({"rect": pygame.Rect(x - size, y - size,
-                                                        size * 2, size * 2),
-                                   "kind": kind, "size": size,
-                                   "variant": rng.randrange(4),
-                                   "seed": rng.random()})
-        self.obstacles.sort(key=lambda item: item["rect"].bottom)
-        # Terrain stains and hand-placed-looking details are deterministic.
-        for _ in range(560):
-            x = rng.randrange(WORLD[0])
-            y = rng.randrange(WORLD[1])
-            zone = 0 if x < 1080 else 1 if x < 2140 else 2
-            self.ground_patches.append((x, y, rng.randrange(26, 105),
-                                        rng.randrange(15, 48), zone,
-                                        rng.randrange(4)))
-        for _ in range(3900):
-            x = rng.randrange(WORLD[0])
-            y = rng.randrange(WORLD[1])
-            zone = 0 if x < 1080 else 1 if x < 2140 else 2
-            self.ground_marks.append((x, y, rng.randrange(2, 7),
-                                      zone, rng.randrange(5)))
+            size=rng.randrange(19,55)
+            zone=0 if x<1080 else 1 if x<2140 else 2
+            if zone==0:
+                kind=rng.choices(("tree","bush","rock","crystal"),weights=(63,16,14,7),k=1)[0]
+            elif zone==1:
+                kind=rng.choices(("tree","bush","rock","crystal","ruin"),weights=(17,12,18,12,41),k=1)[0]
+            else:
+                kind=rng.choices(("tree","rock","crystal","ruin"),weights=(9,39,25,27),k=1)[0]
+            self.obstacles.append({"rect":pygame.Rect(x-size,y-size,size*2,size*2),
+                                   "kind":kind,"size":size,"variant":rng.randrange(4),
+                                   "seed":rng.random()})
+        self.obstacles.sort(key=lambda item:item["rect"].bottom)
+        self.build_terrain_map()
         for _ in range(130):
-            self.fireflies.append([rng.randrange(WORLD[0]), rng.randrange(WORLD[1]),
-                                   rng.random() * math.tau, rng.uniform(0.55, 1.4)])
+            self.fireflies.append([rng.randrange(1080),rng.randrange(WORLD[1]),
+                                   rng.random()*math.tau,rng.uniform(.55,1.4)])
 
     def notice(self, message, duration=3.0):
         self.banner = message
