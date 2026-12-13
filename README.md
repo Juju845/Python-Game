@@ -37,7 +37,7 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 
 ## Audio
 
-Music and sound effects have separate draggable volume sliders. The settings screen includes a test-tone button and reports whether the Pygame mixer initialized. If the MP3 decoder cannot load the repository track, the game falls back to a quiet generated forest-ambience loop. Audio still depends on a working system audio output; choose the desired output device in Ubuntu sound settings.
+Music and sound effects have separate draggable volume sliders. The settings screen includes a test-tone button and reports whether the Pygame mixer initialized. If the MP3 decoder cannot load the repository track, the game falls back to a quiet generated forest-ambience loop. On Ubuntu/Linux the game prefers the PulseAudio-compatible interface used by standard PipeWire setups and falls back to ALSA if initialization fails. It uses the system's default output; when the test tone is silent, select your headset/speakers under **Ubuntu Settings → Sound → Output** and restart the game.
 
 See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 
