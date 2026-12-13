@@ -10,7 +10,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: THE LAST SIGNAL"
-VERSION = "3.5.0"
+VERSION = "3.6.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
