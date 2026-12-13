@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AETHERFALL 4.2: Das Flüstern des Waldes — 2D forest adventure (pygame-ce)."""
+"""AETHERFALL 4.3: Das Flüstern des Waldes — 2D exploration and rune-memory adventure."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
-VERSION = "4.2.0"
+VERSION = "4.3.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
@@ -1627,6 +1627,124 @@ class Game:
             self.text(self.screen,npc["name"],(sx,sy-54),13,C["white"],"midbottom",True)
             self.glow((sx,sy-18),"mint",.46)
 
+    def draw_trial(self):
+        if not self.trial_shrine:
+            self.state = "playing"
+            return
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        veil = rgba_surface((w, h))
+        veil.fill((2, 6, 8, 205))
+        self.screen.blit(veil, (0, 0))
+
+        panel_w = min(int(940 * scale), w - 40)
+        panel_h = min(int(650 * scale), h - 40)
+        rect = pygame.Rect((w - panel_w) // 2, (h - panel_h) // 2, panel_w, panel_h)
+        self.panel(rect, 250, (163, 187, 139))
+        shrine = self.trial_shrine
+        zone_name = ZONES[shrine["zone"]]["name"]
+        self.text(self.screen, "DIE RESONANZPRÜFUNG", (rect.centerx, rect.y + int(28 * scale)),
+                  27, (238, 236, 201), "midtop", True)
+        self.text(self.screen, shrine["name"] + "  ·  " + zone_name,
+                  (rect.centerx, rect.y + int(70 * scale)),
+                  13, (183, 207, 165), "midtop")
+
+        if self.trial_phase == "show":
+            heading = "MERKE DIR DIE LEUCHTENDE RUNENFOLGE"
+            detail = "Gleich bist du dran. Schau genau hin."
+            active = int(self.trial_timer / .82)
+            self.trial_index = active
+            if self.trial_timer % .82 > .48:
+                active = -1
+            if active >= len(shrine["trial"]):
+                active = -1
+        elif self.trial_phase == "input":
+            heading = "WIEDERHOLE DIE FOLGE"
+            detail = f"Richtig: {len(self.trial_input)} von {len(shrine['trial'])}"
+            active = -1
+        else:
+            heading = "DIE RESONANZ IST GERISSEN"
+            detail = "Kein Problem – die Folge wird gleich erneut gezeigt."
+            active = -1
+
+        self.text(self.screen, heading, (rect.centerx, rect.y + int(112 * scale)),
+                  15, (226, 225, 190), "midtop", True)
+        self.text(self.screen, detail, (rect.centerx, rect.y + int(142 * scale)),
+                  12, (185, 202, 169), "midtop")
+
+        colours = ((111, 155, 108), (132, 165, 121),
+                   (87, 143, 143), (159, 143, 99))
+        names = ("MOND", "WURZEL", "WELLE", "STERN")
+        centres = (
+            (rect.centerx - int(160 * scale), rect.y + int(278 * scale)),
+            (rect.centerx + int(160 * scale), rect.y + int(278 * scale)),
+            (rect.centerx - int(160 * scale), rect.y + int(438 * scale)),
+            (rect.centerx + int(160 * scale), rect.y + int(438 * scale))
+        )
+        self.trial_widgets = {}
+        for rune, centre in enumerate(centres):
+            active_rune = active == rune and self.trial_phase == "show"
+            complete_rune = (self.trial_phase == "input" and
+                             rune in self.trial_input)
+            radius = int((52 if not active_rune else 63) * scale)
+            colour = colours[rune]
+            if active_rune:
+                self.glow(centre, "gold", 1.05)
+            pygame.draw.circle(self.screen, (16, 29, 24), centre, radius + int(7 * scale))
+            pygame.draw.circle(self.screen, colour if active_rune or complete_rune else
+                               tuple(int(c * .74) for c in colour), centre, radius)
+            pygame.draw.circle(self.screen, (223, 225, 182) if active_rune else
+                               (135, 157, 117), centre, radius, max(1, int(2 * scale)))
+
+            if rune == 0:
+                points = [(centre[0], centre[1] - 25), (centre[0] + 22, centre[1]),
+                          (centre[0], centre[1] + 25), (centre[0] - 22, centre[1])]
+                pygame.draw.polygon(self.screen, (239, 232, 194), points, 3)
+                pygame.draw.circle(self.screen, (239, 232, 194), centre, 5)
+            elif rune == 1:
+                pygame.draw.line(self.screen, (239, 232, 194),
+                                 (centre[0], centre[1] + 25), (centre[0], centre[1] - 23), 4)
+                pygame.draw.ellipse(self.screen, (239, 232, 194),
+                                    (centre[0] - 25, centre[1] - 19, 26, 17), 3)
+                pygame.draw.ellipse(self.screen, (239, 232, 194),
+                                    (centre[0], centre[1] - 8, 25, 17), 3)
+            elif rune == 2:
+                for offset in (-16, 0, 16):
+                    points = [(centre[0] - 26, centre[1] + offset),
+                              (centre[0] - 9, centre[1] + offset - 8),
+                              (centre[0] + 8, centre[1] + offset + 8),
+                              (centre[0] + 26, centre[1] + offset)]
+                    pygame.draw.lines(self.screen, (239, 232, 194), False, points, 3)
+            else:
+                points = []
+                for index in range(10):
+                    angle = -math.pi / 2 + index * math.pi / 5
+                    radius2 = 26 if index % 2 == 0 else 10
+                    points.append((centre[0] + int(math.cos(angle) * radius2),
+                                   centre[1] + int(math.sin(angle) * radius2)))
+                pygame.draw.polygon(self.screen, (239, 232, 194), points, 3)
+
+            label = self.font(max(10, int(11 * scale)), True).render(names[rune], True,
+                                                                       (240, 236, 206))
+            self.screen.blit(label, label.get_rect(center=(centre[0], centre[1] + int(82 * scale))))
+            self.trial_widgets[rune] = pygame.Rect(centre[0] - radius - 5, centre[1] - radius - 5,
+                                                   (radius + 5) * 2, (radius + 5) * 2)
+
+        sequence = shrine["trial"]
+        pip_y = rect.bottom - int(60 * scale)
+        pip_gap = int(23 * scale)
+        start_x = rect.centerx - (len(sequence) - 1) * pip_gap // 2
+        for index in range(len(sequence)):
+            colour = (225, 220, 166) if (
+                (self.trial_phase == "input" and index < len(self.trial_input)) or
+                (self.trial_phase == "show" and index <= min(len(sequence) - 1,
+                 int(self.trial_timer / .82))) else (68, 91, 67))
+            pygame.draw.circle(self.screen, colour, (start_x + index * pip_gap, pip_y),
+                               max(3, int(5 * scale)))
+        self.text(self.screen, "PFEILTASTEN ODER RUNEN ANKLICKEN  ·  ESC  ABBRECHEN",
+                  (rect.centerx, rect.bottom - int(30 * scale)),
+                  10, (190, 204, 169), "midtop", True)
+
     def draw_dialogue(self):
         if not self.dialogue:
             return
@@ -2175,33 +2293,33 @@ class Game:
                   11, C["cyan"], "midtop", True)
 
     def draw_archive(self):
-        cost = ("Wurzelquelle: 3 Holz · 2 Steine · 1 Kraut",
-                "Mondhain-Schrein: 3 Holz · 3 Steine · 2 Kräuter · 1 Samen",
-                "Sonnenhain-Altar: 4 Holz · 3 Steine · 2 Kräuter · 2 Samen")
         lines = [
-            "DEIN AUFTRAG",
-            "Sammle Naturmaterialien und erwecke die drei Waldschreine.",
-            "Finde ausserdem vier verborgene Echosplitter für den Herzbaum.",
+            "DIE NEUE MISSION",
+            "Erkunde Dämmerhain, Moosruinen und Nebelsee.",
+            "Finde vier Echosplitter mit dem Echosucher.",
+            "Jeder Schrein benötigt die Echos seiner Region.",
             "",
-            "BENÖTIGTE GABEN",
-            *cost,
+            "DIE RESONANZPRÜFUNGEN",
+            "Merke dir die aufleuchtenden Runen und wiederhole sie.",
+            "Die Folgen werden von Region zu Region länger.",
             "",
-            "Q  ·  ECHOSUCHER (zeigt Echos kurz an)",
-            "E  ·  SAMMELN UND SCHREINE ERNEUERN",
-            "M  ·  WALDKARTE     TAB  ·  INVENTAR"
+            "Q  ·  ECHOSUCHER     E  ·  INTERAGIEREN",
+            "PFEILTASTEN  ·  RUNEN WIEDERHOLEN",
+            "M  ·  ATLAS          TAB  ·  INVENTAR"
         ]
         self.draw_lines("WALDTAGEBUCH", lines,
                         "Die Seiten füllen sich, während du den Wald erkundest.")
     def draw_status(self):
         lines = [
             "DEIN RUCKSACK",
+            "ECHOSPLITTER  " + str(len(self.echoes)) + " / 4",
+            "RESONANZEN    " + str(len(self.activated)) + " / 3",
+            "",
+            "OPTIONALE FUNDSTÜCKE",
             "HOLZ          " + str(self.resources["wood"]),
             "STEINE        " + str(self.resources["stone"]),
             "KRÄUTER       " + str(self.resources["herb"]),
             "LICHT-SAMEN   " + str(self.resources["seed"]),
-            "ECHOSPLITTER  " + str(len(self.echoes)) + " / 4",
-            "",
-            "SCHREINE      " + str(len(self.activated)) + " / 3",
             "MATERIALIEN   " + str(len(self.collected)) + " / " + str(len(self.gather_nodes)),
             "ZEIT          " + f"{int(self.play_time // 60):02d}:{int(self.play_time % 60):02d}",
             "",
@@ -2470,8 +2588,8 @@ class Game:
                 self.draw_memory_view()
             elif self.state == "victory":
                 self.draw_lines("DAS WALDHERZ ERWACHT", [
-                    "Du hast drei Waldschreine erneuert und vier Echos geborgen.",
-                    "Die Quellen fließen wieder und die verlorenen Erinnerungen kehren zurück.",
+                    "Du hast alle drei Resonanzprüfungen bestanden.",
+                    "Die vier Echos sind zurückgekehrt und der Wald erinnert sich wieder.",
                     "Der Aetherwald erinnert sich an seine Zukunft.",
                     "Danke, dass du AETHERFALL gespielt hast.",
                     "ENTER  ·  NEUE REISE",
@@ -2512,6 +2630,10 @@ class Game:
         self.scan_t = 0.0
         self.scan_cd = 0.0
         self.dialogue = None
+        self.trial_shrine = None
+        self.trial_phase = "show"
+        self.trial_timer = 0.0
+        self.trial_input = []
         self.read = set()
         self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
         self.play_time = 0.0
