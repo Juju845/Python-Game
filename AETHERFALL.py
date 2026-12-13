@@ -117,8 +117,7 @@ class Audio:
         return "Audio aktiv · Musik: " + self.music_source
 
     def _load_effects(self):
-        names = ("button1", "on", "complete", "beep_02", "terminal_se",
-                 "mission_clear_se", "shield_regen_se",
+        names = ("button1", "on", "complete", "beep_02", "mission_clear_se",
                  "footstep00", "footstep02", "footstep06", "footstep09")
         for name in names:
             folders = ("footsteps",) if name.startswith("footstep") else ("sfx",)
