@@ -18,6 +18,9 @@ from AETHERFALL import Game, SAVE
 game = Game()
 assert len(game.beacons) == 3
 assert len(game.landmarks) == 3
+assert len([m for m in game.ground_marks if m['zone'] == 0]) == 120
+assert len([m for m in game.ground_marks if m['zone'] == 1]) == 120
+assert len([m for m in game.ground_marks if m['zone'] == 2]) == 120
 assert len(game.gather_nodes) >= 30
 echo_nodes = [node for node in game.gather_nodes if node["type"] == "echo"]
 assert len(echo_nodes) == 4
@@ -97,6 +100,12 @@ assert 0 < game.player["vx"] < first_velocity
 for _ in range(20):
     game.move(.10)
 assert abs(game.player["vx"]) < 1.0
+
+# Exercise each regional atmosphere renderer, not just the starting forest.
+game.state = "playing"
+for region_x in (500, 1500, 2580):
+    game.player['x'], game.player['y'] = region_x, 1150
+    game.render()
 
 # Verify separate audio slider values and settings persistence.
 game.state = "settings"
