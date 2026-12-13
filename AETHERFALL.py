@@ -3298,3 +3298,8 @@ class Game:
             pygame.display.flip()
         self.save(quiet=True)
         pygame.quit()
+
+
+if __name__ == "__main__":
+    game = Game()
+    game.run()
