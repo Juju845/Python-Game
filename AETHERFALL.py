@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import array
 import math
 import random
@@ -66,13 +68,33 @@ class Audio:
         self.test_sound = None
         try:
             if pygame.mixer.get_init() is None:
-                pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+                last_error = None
+                drivers = [os.environ.get("SDL_AUDIODRIVER"), "pulseaudio", "alsa"]
+                tried = set()
+                for driver in drivers:
+                    if driver in tried:
+                        continue
+                    tried.add(driver)
+                    if driver:
+                        os.environ["SDL_AUDIODRIVER"] = driver
+                    try:
+                        pygame.mixer.quit()
+                        pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+                    except pygame.error as exc:
+                        last_error = exc
+                    if pygame.mixer.get_init() is not None:
+                        break
+                if pygame.mixer.get_init() is None:
+                    raise pygame.error(str(last_error or "Mixer konnte nicht gestartet werden"))
             self.ok = pygame.mixer.get_init() is not None
             if not self.ok:
                 raise pygame.error("Mixer konnte nicht gestartet werden")
             pygame.mixer.set_num_channels(16)
             self.test_sound = self._make_test_tone()
             self._load_effects()
+            self.sounds.setdefault("button1", self.test_sound)
+            self.sounds.setdefault("on", self.test_sound)
+            self.sounds.setdefault("complete", self.test_sound)
             self._start_music()
             self.apply_volumes()
         except pygame.error as exc:
@@ -237,6 +259,9 @@ class Particle:
 
 class Game:
     def __init__(self):
+        if sys.platform.startswith("linux") and not os.environ.get("SDL_AUDIODRIVER"):
+            # PipeWire exposes a PulseAudio-compatible server on standard Ubuntu installs.
+            os.environ["SDL_AUDIODRIVER"] = "pulseaudio"
         pygame.mixer.pre_init(44100, -16, 2, 512)
         pygame.init()
         self.windowed_size = (1600, 900)
