@@ -1,4 +1,4 @@
-"""Headless smoke test for AETHERFALL 4.2."""
+"""Headless smoke test for AETHERFALL 4.3."""
 import json
 import os
 import tempfile
@@ -18,7 +18,10 @@ from AETHERFALL import Game, SAVE
 game = Game()
 assert len(game.beacons) == 3
 assert len(game.gather_nodes) >= 30
-assert sum(node["type"] == "echo" for node in game.gather_nodes) == 4
+echo_nodes = [node for node in game.gather_nodes if node["type"] == "echo"]
+assert len(echo_nodes) == 4
+assert sorted(node["zone"] for node in echo_nodes) == [0, 1, 1, 2]
+assert [len(shrine["trial"]) for shrine in game.beacons] == [3, 4, 5]
 assert set(game.resources) == {"wood", "stone", "herb", "seed"}
 assert hasattr(game.audio, "set_music_volume")
 assert hasattr(game.audio, "set_sfx_volume")
@@ -26,7 +29,7 @@ assert hasattr(game.audio, "set_sfx_volume")
 # Render the complete navigation flow and every major gameplay overlay.
 for screen in ("intro", "menu", "settings", "controls", "credits",
                "loading", "playing", "paused", "tutorial",
-               "inventory", "archive", "map", "victory"):
+               "inventory", "archive", "map", "trial", "victory"):
     game.state = screen
     game.render()
 
@@ -56,6 +59,15 @@ game.scan()
 assert game.scan_t == 6.0
 game.render()
 
+# The atlas draws clickable shrine pins and a separate mission sidebar.
+game.state = "map"
+game.render()
+assert set(game.map_pin_rects) == {0, 1, 2}
+assert set(game.map_row_rects) == {0, 1, 2}
+game.click_map(game.map_row_rects[1].center)
+assert game.map_focus == 1
+game.state = "playing"
+
 # Verify separate audio slider values and settings persistence.
 game.state = "settings"
 game.render()
@@ -82,16 +94,27 @@ assert node["id"] in game.collected
 assert echo_node["id"] in game.echoes
 assert game.resources["wood"] == 1
 
-# Repair a shrine after supplying its materials.
+# A regional echo unlocks a shrine's short memory-sequence trial.
+zone_zero_echo = next(node for node in echo_nodes if node["zone"] == 0)
+game.player["x"], game.player["y"] = zone_zero_echo["pos"]
+if zone_zero_echo["id"] not in game.echoes:
+    game.interact()
+assert zone_zero_echo["id"] in game.echoes
 game.player["x"], game.player["y"] = game.beacons[0]["pos"]
-game.resources.update({"wood": 3, "stone": 2, "herb": 1, "seed": 0})
 game.interact()
+assert game.state == "trial"
+game.render()
+game.update(len(game.beacons[0]["trial"]) * .82 + .3)
+assert game.trial_phase == "input"
+for rune in game.beacons[0]["trial"]:
+    game.answer_trial(rune)
 assert 0 in game.activated
+assert game.state == "playing"
 game.save(quiet=True)
 game.load(quiet=True)
 assert 0 in game.activated
 
-# The final tree only opens after all three shrines are restored.
+# The final tree only opens after all three resonance trials are restored.
 game.activated = {0, 1, 2}
 game.echoes = {node["id"] for node in game.gather_nodes if node["type"] == "echo"}
 game.player["x"], game.player["y"] = (3100, 1150)
@@ -107,7 +130,7 @@ assert game.state == "playing"
 game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_h))
 assert game.state == "playing"
 
-# v4.0 saves keep shrine/material progress but reset outdated world-node IDs.
+# v4.0 save migration keeps supplies but restarts the replaced shrine mechanic.
 SAVE.write_text(json.dumps({
     "version": 5,
     "player": {"x": 500, "y": 1150},
@@ -118,10 +141,11 @@ SAVE.write_text(json.dumps({
     "tutorial_done": True
 }), encoding="utf-8")
 game.load(quiet=True)
-assert game.activated == {0}
-assert game.collected == set()
+assert game.activated == set()
+assert zone_zero_echo["id"] not in game.echoes
 assert game.echoes == set()
+assert set((0, 14, 30, 45)).issubset(game.collected)
 assert game.resources["wood"] == 6
 
 pygame.quit()
-print("AETHERFALL 4.2 smoke test: OK")
+print("AETHERFALL 4.3 smoke test: OK")
