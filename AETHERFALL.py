@@ -318,11 +318,11 @@ class Game:
                        "speed": 245.0, "walk": 0.0, "face": (1.0, 0.0)}
         self.beacons = [
             {"id": 0, "name": "Wurzelquelle", "pos": (620, 540), "zone": 0,
-             "cost": {"wood": 2, "stone": 1, "herb": 1, "seed": 0}},
+             "cost": {"wood": 3, "stone": 2, "herb": 1, "seed": 0}},
             {"id": 1, "name": "Mondhain-Schrein", "pos": (1560, 1540), "zone": 1,
-             "cost": {"wood": 2, "stone": 2, "herb": 1, "seed": 1}},
+             "cost": {"wood": 3, "stone": 3, "herb": 2, "seed": 1}},
             {"id": 2, "name": "Sonnenhain-Altar", "pos": (2580, 650), "zone": 2,
-             "cost": {"wood": 3, "stone": 2, "herb": 1, "seed": 1}},
+             "cost": {"wood": 4, "stone": 3, "herb": 2, "seed": 2}},
         ]
         self.memories = []
         self.dialogue = None
@@ -339,6 +339,8 @@ class Game:
         ]
         self.activated = set()
         self.collected = set()
+        self.echoes = set()
+        self.scan_cd = 0.0
         self.read = set()
         self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
         self.gather_nodes = []
@@ -766,7 +768,7 @@ class Game:
 
         # Collectible natural materials are spread across all three forest regions.
         self.gather_nodes = []
-        material_counts = {"wood": 13, "stone": 11, "herb": 15, "seed": 7}
+        material_counts = {"wood": 14, "stone": 13, "herb": 16, "seed": 8, "echo": 4}
         material_id = 0
         for kind, count in material_counts.items():
             for _ in range(count):
@@ -829,10 +831,11 @@ class Game:
             pass
     def save(self, quiet=False):
         data = {
-            "version": 5,
+            "version": 6,
             "player": {"x": self.player["x"], "y": self.player["y"]},
             "shrines": sorted(self.activated),
             "gathered": sorted(self.collected),
+            "echoes": sorted(self.echoes),
             "resources": self.resources,
             "play_time": self.play_time,
             "tutorial_done": self.tutorial_done
@@ -864,6 +867,8 @@ class Game:
                               if str(i).isdigit() and 0 <= int(i) < len(self.beacons)}
             self.collected = {int(i) for i in data.get("gathered", [])
                               if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
+            echo_ids = {node["id"] for node in self.gather_nodes if node["type"] == "echo"}
+            self.echoes = self.collected.intersection(echo_ids)
             loaded = data.get("resources", {})
             self.resources = {
                 key: max(0, min(99, int(loaded.get(key, 0))))
@@ -900,17 +905,23 @@ class Game:
         _, kind, obj = target
         if kind == "resource":
             self.collected.add(obj["id"])
-            labels = {
-                "wood": "HOLZ",
-                "stone": "STEIN",
-                "herb": "KRÄUTER",
-                "seed": "LICHT-SAMEN"
-            }
-            label = labels[obj["type"]]
-            self.resources[obj["type"]] += 1
-            self.audio.play("on")
-            self.notice(f"+1 {label}  ·  GESAMT {self.resources[obj['type']]}")
-            self.burst(obj["pos"], (126, 158, 91), 9, 0.38)
+            if obj["type"] == "echo":
+                self.echoes.add(obj["id"])
+                self.audio.play("complete")
+                self.notice(f"ECHO GEBORGEN  ·  {len(self.echoes)}/4 ERINNERUNGEN", 3.8)
+                self.burst(obj["pos"], (119, 195, 226), 22, 0.58)
+            else:
+                labels = {
+                    "wood": "HOLZ",
+                    "stone": "STEIN",
+                    "herb": "KRÄUTER",
+                    "seed": "LICHT-SAMEN"
+                }
+                label = labels[obj["type"]]
+                self.resources[obj["type"]] += 1
+                self.audio.play("on")
+                self.notice(f"+1 {label}  ·  GESAMT {self.resources[obj['type']]}")
+                self.burst(obj["pos"], (126, 158, 91), 9, 0.38)
             self.save(quiet=True)
         elif kind == "shrine":
             cost = obj["cost"]
@@ -935,13 +946,26 @@ class Game:
             self.keys.clear()
             self.audio.play("beep_02")
         elif kind == "heart":
-            if len(self.activated) == 3:
+            if len(self.activated) == 3 and len(self.echoes) >= 4:
                 self.state = "victory"
                 self.audio.play("mission_clear_se")
                 self.save(quiet=True)
+            else:
+                missing = max(0, 4 - len(self.echoes))
+                self.notice(f"Das Waldherz braucht noch {missing} Echosplitter.", 3.2)
     def scan(self):
-        # The old full-screen pulse scanner has been removed from the new game.
-        self.notice("Höre auf das Flüstern des Waldes und folge den Pfaden.", 3.0)
+        if self.state != "playing":
+            return
+        if self.scan_cd > 0:
+            self.notice(f"Der Echosucher lädt noch {self.scan_cd:.0f} Sekunden.", 2.0)
+            return
+        self.scan_t = 6.0
+        self.scan_cd = 14.0
+        self.audio.play("complete")
+        self.notice("ECHOSUCHER AKTIV  ·  VERBORGENE ERINNERUNGEN LEUCHTEN AUF", 3.2)
+        for node in self.gather_nodes:
+            if node["type"] == "echo" and node["id"] not in self.collected:
+                self.burst(node["pos"], (119, 195, 226), 7, 0.28)
     def move(self, dt):
         dx = int(pygame.K_d in self.keys or pygame.K_RIGHT in self.keys)
         dx -= int(pygame.K_a in self.keys or pygame.K_LEFT in self.keys)
@@ -989,6 +1013,8 @@ class Game:
         self.elapsed += dt
         self.timer += dt
         self.banner_t = max(0, self.banner_t - dt)
+        self.scan_t = max(0.0, self.scan_t - dt)
+        self.scan_cd = max(0.0, self.scan_cd - dt)
 
         if self.state == "intro" and self.timer > 12.8:
             self.state = "menu"
@@ -1370,11 +1396,17 @@ class Game:
                 pygame.draw.ellipse(self.screen, (91, 145, 75),
                                     (x + lean - 7, yy - 12, 12, 6))
             pygame.draw.circle(self.screen, (225, 212, 157), (x, yy - 13), 3)
-        else:
+        elif kind == "seed":
             pygame.draw.line(self.screen, (92, 123, 63), (x, yy + 8), (x, yy - 13), 2)
             pygame.draw.ellipse(self.screen, (175, 177, 105), (x - 6, yy - 16, 12, 17))
             pygame.draw.ellipse(self.screen, (221, 213, 155), (x - 2, yy - 14, 5, 8))
             pygame.draw.line(self.screen, (102, 127, 66), (x - 4, yy + 1), (x - 12, yy - 4), 2)
+        else:
+            self.glow((x, yy - 6), "echo", 0.58)
+            points = [(x, yy - 22), (x + 12, yy - 7), (x, yy + 8), (x - 12, yy - 7)]
+            pygame.draw.polygon(self.screen, (78, 142, 169), points)
+            pygame.draw.polygon(self.screen, (194, 231, 224), points, 2)
+            pygame.draw.line(self.screen, (231, 247, 215), (x, yy - 18), (x, yy + 2), 2)
     def draw_person(self,position,coat,hair,walking=0.0,facing=(1.0,0.0),is_player=False):
         x,y=self.world_point(position)
         if is_player:
@@ -1454,7 +1486,7 @@ class Game:
         if not (-170 < x < self.screen.get_width() + 170 and
                 -210 < y < self.screen.get_height() + 210):
             return
-        awakened = len(self.activated) == len(self.beacons)
+        awakened = (len(self.activated) == len(self.beacons) and len(self.echoes) >= 4)
         trunk = (83, 66, 42)
         bark = (137, 105, 65)
         leaf = (57, 103, 54) if awakened else (43, 77, 46)
@@ -1548,6 +1580,24 @@ class Game:
         for particle in self.particles:
             particle.draw(self.screen, self.camera)
         self.draw_fireflies()
+        self.draw_lighting()
+        self.draw_echo_reveals()
+
+    def draw_echo_reveals(self):
+        if self.scan_t <= 0:
+            return
+        pulse = 1.0 + 0.12 * math.sin(self.elapsed * 7.0)
+        for node in self.gather_nodes:
+            if node["type"] != "echo" or node["id"] in self.collected:
+                continue
+            sx, sy = self.world_point(node["pos"])
+            if -36 < sx < self.screen.get_width() + 36 and -36 < sy < self.screen.get_height() + 36:
+                radius = int(24 * pulse)
+                self.glow((sx, sy - 8), "echo", 0.82)
+                pygame.draw.circle(self.screen, (163, 221, 224), (sx, sy - 8), radius, 2)
+                self.text(self.screen, "ECHO", (sx, sy - 40), 11,
+                          (213, 239, 223), "midbottom", True)
+
     def draw_minimap(self):
         w, h = self.screen.get_size()
         scale = self.ui_scale
@@ -1574,6 +1624,12 @@ class Game:
             colour = (206, 207, 143) if shrine["id"] in self.activated else (183, 162, 107)
             pygame.draw.circle(self.screen, (18, 34, 22), (bx, by), 5)
             pygame.draw.circle(self.screen, colour, (bx, by), 3)
+        if self.scan_t > 0:
+            for node in self.gather_nodes:
+                if node["type"] == "echo" and node["id"] not in self.collected:
+                    ex = inner.x + int(node["pos"][0] / WORLD[0] * inner.w)
+                    ey = inner.y + int(node["pos"][1] / WORLD[1] * inner.h)
+                    pygame.draw.circle(self.screen, (160, 224, 228), (ex, ey), 4)
         px = inner.x + int(self.player["x"] / WORLD[0] * inner.w)
         py = inner.y + int(self.player["y"] / WORLD[1] * inner.h)
         pygame.draw.circle(self.screen, (235, 230, 191), (px, py), 4)
@@ -1588,14 +1644,16 @@ class Game:
                    218, (143, 157, 104))
         self.text(self.screen, "DEINE EXPEDITION", (int(34 * scale), int(30 * scale)),
                   9, (206, 211, 166), bold=True)
-        self.text(self.screen, "Erwecke die drei Waldschreine",
+        self.text(self.screen, "Drei Schreine · vier Echos",
                   (int(34 * scale), int(49 * scale)), 13, (243, 238, 208), bold=True)
         track = pygame.Rect(int(34 * scale), int(78 * scale), int(236 * scale), int(7 * scale))
         pygame.draw.rect(self.screen, (35, 51, 35), track, border_radius=4)
         fill = track.copy()
-        fill.width = int(track.width * len(self.activated) / 3)
+        progress = (len(self.activated) + len(self.echoes)) / 7.0
+        fill.width = int(track.width * progress)
         pygame.draw.rect(self.screen, (165, 184, 116), fill, border_radius=4)
-        self.text(self.screen, f"{len(self.activated)}/3", (track.right + int(9 * scale), track.y - int(5 * scale)),
+        self.text(self.screen, f"{len(self.activated)}/3 · {len(self.echoes)}/4",
+                  (track.right + int(9 * scale), track.y - int(5 * scale)),
                   9, (230, 222, 181), bold=True)
 
         stamina_w = int(205 * scale)
@@ -1637,7 +1695,7 @@ class Game:
             name = obj.get("name", "")
             if kind == "resource":
                 name = {"wood": "Ast", "stone": "Stein", "herb": "Waldkraut",
-                        "seed": "Licht-Samen"}[obj["type"]]
+                        "seed": "Licht-Samen", "echo": "Echosplitter"}[obj["type"]]
             prompt_w = int(350 * scale)
             prompt_h = int(57 * scale)
             prompt_x = (w - prompt_w) // 2
@@ -1716,9 +1774,13 @@ class Game:
             if node["id"] not in self.collected:
                 mx = x + int(node["pos"][0] / WORLD[0] * map_w)
                 my = y + int(node["pos"][1] / WORLD[1] * map_h)
+                if node["type"] == "echo" and self.scan_t <= 0:
+                    continue
                 colour = {"wood": (167, 127, 84), "stone": (174, 178, 153),
-                          "herb": (132, 171, 103), "seed": (208, 193, 128)}[node["type"]]
-                pygame.draw.circle(self.screen, colour, (mx, my), 2)
+                          "herb": (132, 171, 103), "seed": (208, 193, 128),
+                          "echo": (160, 224, 228)}[node["type"]]
+                pygame.draw.circle(self.screen, colour, (mx, my),
+                                   3 if node["type"] == "echo" else 2)
         px = x + int(self.player["x"] / WORLD[0] * map_w)
         py = y + int(self.player["y"] / WORLD[1] * map_h)
         pygame.draw.circle(self.screen, (247, 241, 210), (px, py), 7, 2)
@@ -1742,19 +1804,19 @@ class Game:
                   11, C["cyan"], "midtop", True)
 
     def draw_archive(self):
-        cost = ("Wurzelquelle: 2 Holz · 1 Stein · 1 Kraut",
-                "Mondhain-Schrein: 2 Holz · 2 Steine · 1 Kraut · 1 Samen",
-                "Sonnenhain-Altar: 3 Holz · 2 Steine · 1 Kraut · 1 Samen")
+        cost = ("Wurzelquelle: 3 Holz · 2 Steine · 1 Kraut",
+                "Mondhain-Schrein: 3 Holz · 3 Steine · 2 Kräuter · 1 Samen",
+                "Sonnenhain-Altar: 4 Holz · 3 Steine · 2 Kräuter · 2 Samen")
         lines = [
             "DEIN AUFTRAG",
             "Sammle Naturmaterialien und erwecke die drei Waldschreine.",
-            "Danach öffnet sich der Pfad zum Herzbaum im Osten.",
+            "Finde ausserdem vier verborgene Echosplitter für den Herzbaum.",
             "",
             "BENÖTIGTE GABEN",
             *cost,
             "",
-            "TIPP: Material findest du auf Lichtungen, an Felsen und im Moos.",
-            "E  ·  SAMMELN UND REPARIEREN",
+            "Q  ·  ECHOSUCHER (zeigt Echos kurz an)",
+            "E  ·  SAMMELN UND SCHREINE ERNEUERN",
             "M  ·  WALDKARTE     TAB  ·  INVENTAR"
         ]
         self.draw_lines("WALDTAGEBUCH", lines,
@@ -1766,6 +1828,7 @@ class Game:
             "STEINE        " + str(self.resources["stone"]),
             "KRÄUTER       " + str(self.resources["herb"]),
             "LICHT-SAMEN   " + str(self.resources["seed"]),
+            "ECHOSPLITTER  " + str(len(self.echoes)) + " / 4",
             "",
             "SCHREINE      " + str(len(self.activated)) + " / 3",
             "MATERIALIEN   " + str(len(self.collected)) + " / " + str(len(self.gather_nodes)),
@@ -1886,17 +1949,17 @@ class Game:
         self.panel(rect, 248, (164, 177, 119))
         pages = [
             ("WILLKOMMEN IM AETHERWALD",
-             "Der Wald hat sein Herz verloren. Du sollst seine drei alten Schreine wieder erwecken.",
+             "Erneuere drei Schreine und finde vier Echosplitter, um das Herz zu wecken.",
              "BEWEGUNG", "WASD oder Pfeiltasten  ·  SHIFT zum Sprinten"),
             ("SAMMLE, WAS DIE NATUR SCHENKT",
-             "Auf Lichtungen findest du Äste, Steine, Kräuter und seltene Licht-Samen.",
-             "SAMMELN", "Geh nahe heran und drücke E."),
+             "Auf Lichtungen findest du Materialien. Vier Echosplitter sind verborgen.",
+             "ECHOS FINDEN", "Q zeigt ihre Positionen für kurze Zeit auf der Karte."),
             ("ERWECKE DIE WALDSCHREINE",
              "Jeder Schrein braucht bestimmte Materialien. Prüfe deinen Rucksack mit TAB.",
              "REPARIEREN", "Stelle dich an einen Schrein und drücke E."),
             ("FINDE DEN HERZBAUM",
-             "Wenn alle drei Schreine erwacht sind, führt dich der Pfad zum Herzbaum im Osten.",
-             "ERKUNDEN", "M öffnet die Karte  ·  J das Waldtagebuch  ·  F5 speichert")
+             "Drei Schreine und vier Echosplitter öffnen den Weg zum Herzbaum.",
+             "ERKUNDEN", "Q Echosucher  ·  M Karte  ·  J Tagebuch  ·  F5 Speichern")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
         self.text(self.screen, "DEIN ERSTES KAPITEL  ·  " + str(self.tutorial_page + 1) + " / 4",
@@ -1966,6 +2029,7 @@ class Game:
             self.draw_lines("STEUERUNG", [
                 "WASD / PFEILTASTEN  ·  BEWEGEN",
                 "SHIFT  ·  SPRINTEN",
+                "Q  ·  ECHOSUCHER (kurzzeitig)",
                 "E  ·  SAMMELN, REPARIEREN UND SPRECHEN",
                 "TAB  ·  INVENTAR",
                 "M  ·  WALDKARTE",
@@ -2001,8 +2065,8 @@ class Game:
                 self.draw_memory_view()
             elif self.state == "victory":
                 self.draw_lines("DAS WALDHERZ ERWACHT", [
-                    "Du hast die drei alten Waldschreine erneuert.",
-                    "Die Quellen fließen wieder und die Pfade werden sichtbar.",
+                    "Du hast drei Waldschreine erneuert und vier Echos geborgen.",
+                    "Die Quellen fließen wieder und die verlorenen Erinnerungen kehren zurück.",
                     "Der Aetherwald erinnert sich an seine Zukunft.",
                     "Danke, dass du AETHERFALL gespielt hast.",
                     "ENTER  ·  NEUE REISE",
@@ -2039,6 +2103,10 @@ class Game:
                             "walk": 0.0, "face": (1.0, 0.0)})
         self.activated = set()
         self.collected = set()
+        self.echoes = set()
+        self.scan_t = 0.0
+        self.scan_cd = 0.0
+        self.dialogue = None
         self.read = set()
         self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
         self.play_time = 0.0
@@ -2221,6 +2289,8 @@ class Game:
                     self.keys.clear()
                 elif event.key == pygame.K_e:
                     self.interact()
+                elif event.key == pygame.K_q:
+                    self.scan()
                 elif event.key == pygame.K_F5:
                     self.save()
                 elif event.key == pygame.K_F3:
