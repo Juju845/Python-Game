@@ -23,6 +23,8 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 - Each shrine starts a rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences grow from three to four to five symbols.
 - Discover three hand-crafted Dämmerhain landmarks: Mondquell, Wurzelbogen and Flüsterlichtung. Each has its own artwork, short lore reveal and a small seed reward.
 - Explore the new Dämmerhain brook, wildflower clearings, ferns, mushrooms, fallen leaves and drifting canopy particles.
+- Moosruinen and Nebelsee now have their own ground dressing too: moss/lichen and ruin spores in the ruins, reeds/pebbles and slow shoreline fog at the lake.
+- The full map now has a subtle camera look-ahead that responds to player movement.
 - The Atlas and minimap mark discovery sites; click an Atlas marker for its status and story once found.
 - Player movement now eases into motion and slows down naturally, with footstep effects tied to actual movement.
 - The HUD identifies the current region and tracks its discoveries.
