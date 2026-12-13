@@ -146,39 +146,68 @@ class Audio:
         return pygame.mixer.Sound(buffer=samples.tobytes())
 
     def _make_ambient_music(self):
+        """Generate a gentle but clearly audible, seamless forest theme."""
         rate = 22050
-        duration = 12.0
-        samples = array.array("h")
+        duration = 16.0
         count = int(rate * duration)
+        samples = array.array("h")
+        chords = (
+            (55.0, (110.0, 164.81, 220.0, 261.63)),
+            (43.65, (87.31, 130.81, 174.61, 220.0)),
+            (65.41, (130.81, 164.81, 196.0, 261.63)),
+            (49.0, (98.0, 146.83, 196.0, 246.94)),
+        )
         for i in range(count):
             t = i / rate
-            swell = 0.68 + 0.17 * math.sin(math.tau * t / duration)
-            pad = (0.50 * math.sin(math.tau * 82 * t) +
-                   0.32 * math.sin(math.tau * 110 * t) +
-                   0.20 * math.sin(math.tau * 165 * t) +
-                   0.11 * math.sin(math.tau * 220 * t))
-            value = int(2350 * swell * pad)
-            samples.extend((value, value))
+            section = t / 4.0
+            idx = int(section) % 4
+            blend = 0.5 - 0.5 * math.cos(math.pi * clamp((section - int(section) - 0.78) / 0.22, 0.0, 1.0))
+            bass_a, notes_a = chords[idx]
+            bass_b, notes_b = chords[(idx + 1) % 4]
+            pad_a = sum(math.sin(math.tau * hz * t + n * 0.13) * (0.18 if n == 0 else 0.105)
+                        for n, hz in enumerate(notes_a))
+            pad_b = sum(math.sin(math.tau * hz * t + n * 0.13) * (0.18 if n == 0 else 0.105)
+                        for n, hz in enumerate(notes_b))
+            pad = pad_a * (1.0 - blend) + pad_b * blend
+            bass = (math.sin(math.tau * bass_a * t) * (1.0 - blend) +
+                    math.sin(math.tau * bass_b * t) * blend) * 0.24
+            shimmer = math.sin(math.tau * (196.0 if idx % 2 == 0 else 174.61) * t) * 0.055
+            slow = 0.94 + 0.06 * math.sin(math.tau * t / duration)
+            edge = min(1.0, t / 0.2, (duration - t) / 0.2)
+            value = int(8200 * (pad + bass + shimmer) * slow * edge)
+            samples.extend((value, int(value * 0.97)))
         return pygame.mixer.Sound(buffer=samples.tobytes())
 
     def _start_music(self):
-        music = AUDIO / "music" / "sector.mp3"
-        if music.exists():
-            try:
-                pygame.mixer.music.load(str(music))
-                pygame.mixer.music.set_volume(self.music_volume)
-                pygame.mixer.music.play(-1)
-                self.music_source = "sector.mp3"
-                return
-            except pygame.error as exc:
-                self.error = str(exc)
+        # Prefer an AETHERFALL forest theme, otherwise use the built-in score.
+        for filename in ("forest_theme.ogg", "forest_theme.wav"):
+            music = AUDIO / "music" / filename
+            if music.exists():
+                try:
+                    pygame.mixer.music.load(str(music))
+                    pygame.mixer.music.set_volume(self.music_volume)
+                    pygame.mixer.music.play(-1)
+                    self.music_source = filename
+                    return
+                except pygame.error as exc:
+                    self.error = str(exc)
         try:
             self.generated_music = self._make_ambient_music()
             self.music_channel = pygame.mixer.Channel(0)
             self.music_channel.play(self.generated_music, loops=-1)
-            self.music_source = "Wald-Ambience (Fallback)"
-        except pygame.error as exc:
+            self.music_source = "AETHERFALL-Waldthema"
+        except (pygame.error, ValueError) as exc:
             self.error = str(exc)
+            legacy = AUDIO / "music" / "sector.mp3"
+            if legacy.exists():
+                try:
+                    pygame.mixer.music.load(str(legacy))
+                    pygame.mixer.music.set_volume(self.music_volume)
+                    pygame.mixer.music.play(-1)
+                    self.music_source = "sector.mp3 (Ausweichmusik)"
+                    return
+                except pygame.error as fallback_exc:
+                    self.error = str(fallback_exc)
             self.music_source = "keine Musikdatei abspielbar"
 
     def apply_volumes(self):
@@ -296,6 +325,7 @@ class Game:
              "cost": {"wood": 3, "stone": 2, "herb": 1, "seed": 1}},
         ]
         self.memories = []
+        self.dialogue = None
         self.npcs = [
             {"pos": (500, 1310), "name": "MIRA",
              "line": "Der Wald ist verstummt. Sammle Holz, Stein und Kräuter, um die Schreine zu erneuern.",
@@ -396,13 +426,34 @@ class Game:
                              border_radius=4)
         self.screen.blit(layer, (x, y))
     def make_glows(self):
-        # Persistent radial light textures were removed with the old scanner UI.
         self.glows = {}
         self.glow_cache = {}
+        palette = {
+            "cyan": (110, 190, 182),
+            "mint": (139, 192, 112),
+            "gold": (226, 190, 108),
+            "echo": (118, 190, 224),
+        }
+        for name, colour in palette.items():
+            texture = rgba_surface((128, 128))
+            for radius in range(61, 0, -1):
+                alpha = int(2 + 23 * ((61 - radius) / 61) ** 1.7)
+                pygame.draw.circle(texture, (*colour, alpha), (64, 64), radius)
+            self.glows[name] = texture
+
     def glow(self, point, name="cyan", scale=1.0):
-        # Large additive glow discs caused the visual clutter in the previous build.
-        # The new art direction uses small, hand-drawn highlights instead.
-        return
+        texture = self.glows.get(name, self.glows.get("mint"))
+        if texture is None:
+            return
+        diameter = max(18, int(112 * scale))
+        key = (name, diameter)
+        image = self.glow_cache.get(key)
+        if image is None:
+            image = pygame.transform.smoothscale(texture, (diameter, diameter))
+            self.glow_cache[key] = image
+        image.set_alpha(125)
+        self.screen.blit(image, image.get_rect(center=(int(point[0]), int(point[1]))),
+                         special_flags=pygame.BLEND_RGBA_ADD)
     def make_art_assets(self):
         """Create cached forest tiles and layered sprites before play begins."""
         self.tile_size = 64
@@ -593,6 +644,14 @@ class Game:
                 pygame.draw.circle(sprite, (211, 181, 149), (49, 50 + bob), 4)
                 pygame.draw.circle(sprite, (220, 190, 159), (29, 20 + bob), 12)
                 pygame.draw.arc(sprite, (39, 43, 45), (17, 8 + bob, 24, 24), .05, 3.12, 6)
+                pygame.draw.line(sprite, (73, 52, 43), (21, 17 + bob), (26, 16 + bob), 2)
+                pygame.draw.line(sprite, (73, 52, 43), (32, 16 + bob), (37, 17 + bob), 2)
+                pygame.draw.circle(sprite, (42, 48, 43), (24, 20 + bob), 2)
+                pygame.draw.circle(sprite, (42, 48, 43), (34, 20 + bob), 2)
+                pygame.draw.circle(sprite, (247, 237, 211), (24, 19 + bob), 1)
+                pygame.draw.circle(sprite, (247, 237, 211), (34, 19 + bob), 1)
+                pygame.draw.line(sprite, (175, 128, 102), (29, 21 + bob), (28, 24 + bob), 1)
+                pygame.draw.arc(sprite, (117, 62, 57), (25, 23 + bob, 9, 6), 3.3, 6.0, 1)
                 pygame.draw.line(sprite, (191, 184, 139), (32, 19 + bob), (40, 20 + bob), 3)
                 pygame.draw.line(sprite, (205, 195, 146), (21, 34 + bob), (37, 48 + bob), 2)
                 pygame.draw.rect(sprite, (125, 88, 52), (18, 51 + bob, 22, 5), border_radius=2)
@@ -653,10 +712,26 @@ class Game:
         safe.extend((b["pos"], 145) for b in self.beacons)
         safe.extend((n["pos"], 95) for n in self.npcs)
 
-        for _ in range(610):
+        route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
+                 (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
+
+        def near_route(px, py, radius=112):
+            for start, end in zip(route, route[1:]):
+                vx, vy = end[0] - start[0], end[1] - start[1]
+                length_sq = vx * vx + vy * vy
+                t = 0.0 if length_sq == 0 else clamp(
+                    ((px - start[0]) * vx + (py - start[1]) * vy) / length_sq, 0.0, 1.0)
+                closest = (start[0] + vx * t, start[1] + vy * t)
+                if dist((px, py), closest) < radius:
+                    return True
+            return False
+
+        for _ in range(430):
             x = rng.randrange(65, WORLD[0] - 65)
             y = rng.randrange(65, WORLD[1] - 65)
             if any(dist((x, y), pos) < radius for pos, radius in safe):
+                continue
+            if near_route(x, y):
                 continue
             size = rng.randrange(20, 58)
             zone = 0 if x < 1080 else 1 if x < 2140 else 2
@@ -669,8 +744,20 @@ class Game:
             else:
                 kind = rng.choices(("tree", "bush", "rock", "crystal", "ruin"),
                                    weights=(52, 18, 20, 6, 4), k=1)[0]
+            visual_rect = pygame.Rect(x - size, y - size, size * 2, size * 2)
+            ground_y = int(y + size * 1.22)
+            hitbox = None
+            if kind == "tree":
+                hitbox = pygame.Rect(x - 11, ground_y - 17, 22, 18)
+            elif kind == "rock":
+                hitbox = pygame.Rect(int(x - size * 0.28), ground_y - 12,
+                                     max(14, int(size * 0.56)), 14)
+            elif kind == "ruin":
+                hitbox = pygame.Rect(x - 18, ground_y - 22, 36, 22)
+            elif kind == "crystal":
+                hitbox = pygame.Rect(x - 9, ground_y - 12, 18, 12)
             self.obstacles.append({
-                "rect": pygame.Rect(x - size, y - size, size * 2, size * 2),
+                "rect": visual_rect, "hitbox": hitbox,
                 "kind": kind, "size": size, "variant": rng.randrange(4),
                 "seed": rng.random()
             })
@@ -843,7 +930,9 @@ class Game:
             self.burst(obj["pos"], (158, 185, 111), 26, 0.62)
             self.save(quiet=True)
         elif kind == "npc":
-            self.notice(obj["name"] + ": " + obj["line"], 6.0)
+            self.dialogue = obj
+            self.state = "dialogue"
+            self.keys.clear()
             self.audio.play("beep_02")
         elif kind == "heart":
             if len(self.activated) == 3:
@@ -873,8 +962,9 @@ class Game:
         next_y = clamp(old_y + dy * speed * dt, 24, WORLD[1] - 24)
 
         def collides(x, y):
-            box = pygame.Rect(int(x - 15), int(y - 12), 30, 24)
-            return any(item["rect"].colliderect(box) for item in self.obstacles)
+            body = pygame.Rect(int(x - 11), int(y - 10), 22, 20)
+            return any(item.get("hitbox") is not None and
+                       item["hitbox"].colliderect(body) for item in self.obstacles)
 
         if not collides(next_x, next_y):
             player["x"], player["y"] = next_x, next_y
@@ -900,7 +990,7 @@ class Game:
         self.timer += dt
         self.banner_t = max(0, self.banner_t - dt)
 
-        if self.state == "intro" and self.timer > 11.5:
+        if self.state == "intro" and self.timer > 12.8:
             self.state = "menu"
             self.timer = 0.0
         elif self.state == "loading":
@@ -1107,34 +1197,59 @@ class Game:
         w, h = self.screen.get_size()
         cx = w // 2
         shade = rgba_surface((w, h))
-        shade.fill((3, 10, 5, 132))
+        shade.fill((2, 8, 5, 158))
         self.screen.blit(shade, (0, 0))
         phase = self.timer
-        if phase < 3.2:
-            line1 = "ES WAR EINMAL EIN WALD,"
-            line2 = "DER JEDEN NAMEN KANNTE."
-        elif phase < 6.4:
-            line1 = "DOCH SEIN HERZ VERSTUMMTE."
-            line2 = "QUELLEN VERSIEGTEN. WEGE VERGASSEN."
+
+        pulse = 1.0 + 0.055 * math.sin(self.elapsed * 1.7)
+        cy = int(h * 0.285)
+        pygame.draw.circle(self.screen, (95, 135, 85), (cx, cy), int(76 * pulse), 2)
+        pygame.draw.circle(self.screen, (162, 187, 120), (cx, cy), int(56 * pulse), 1)
+        pygame.draw.circle(self.screen, (212, 197, 137), (cx, cy), 5)
+        for index in range(8):
+            angle = self.elapsed * 0.22 + index * math.tau / 8
+            px = cx + int(math.cos(angle) * 92 * pulse)
+            py = cy + int(math.sin(angle) * 70 * pulse)
+            pygame.draw.circle(self.screen, (190, 206, 139), (px, py), 2)
+
+        def intro_line(value, y, size, colour, bold=False, fade=1.0):
+            image = self.font(size, bold).render(value, True, colour)
+            max_width = int(w * 0.88)
+            if image.get_width() > max_width:
+                factor = max_width / image.get_width()
+                image = pygame.transform.smoothscale(
+                    image, (max_width, max(1, int(image.get_height() * factor))))
+            image.set_alpha(int(255 * clamp(fade, 0.0, 1.0)))
+            self.screen.blit(image, image.get_rect(center=(cx, int(y))))
+
+        if phase < 3.1:
+            line1, line2, start = "ES WAR EINMAL EIN WALD,", "DER JEDEN NAMEN KANNTE.", 0.35
+        elif phase < 6.2:
+            line1, line2, start = "DOCH SEIN HERZ VERSTUMMTE.", "QUELLEN VERSIEGTEN. DIE WEGE VERGASSEN.", 3.1
         elif phase < 9.2:
-            line1 = "NUN RUFT ER DICH ZURÜCK."
-            line2 = "NICHT ALS HELD. ALS SEINE LETZTE HOFFNUNG."
+            line1, line2, start = "NUN RUFT DER WALD DICH ZURÜCK.", "FOLGE DEN ECHOS. ERWECKE SEIN HERZ.", 6.2
         else:
-            line1 = "NORTHSTAR INTERACTIVE"
-            line2 = "PRÄSENTIERT"
-        alpha = int(170 + 70 * math.sin(self.elapsed * 1.15))
-        self.text(self.screen, line1, (cx, int(h * .37)), 12,
-                  (alpha, min(255, alpha + 6), max(0, alpha - 18)), "midtop", True)
-        self.text(self.screen, line2, (cx, int(h * .43)), 12,
-                  (224, 226, 194), "midtop")
-        if phase > 8.6:
-            size = max(44, int(76 * self.ui_scale))
-            title = self.font(size, True).render("AETHERFALL", True, (238, 236, 195))
-            self.screen.blit(title, title.get_rect(center=(cx, int(h * .56))))
-            self.text(self.screen, "DAS FLÜSTERN DES WALDES",
-                      (cx, int(h * .63)), 16, (199, 215, 157), "midtop", True)
-        self.text(self.screen, "LEERTASTE  ·  WEITER",
-                  (cx, int(h * .88)), 10, (220, 224, 194), "midtop")
+            line1, line2, start = "NORTHSTAR INTERACTIVE", "PRÄSENTIERT", 9.2
+
+        fade_in = clamp((phase - start) / 0.55, 0.0, 1.0)
+        fade_out = clamp((12.8 - phase) / 0.55, 0.0, 1.0)
+        fade = min(fade_in, fade_out)
+        intro_line(line1, h * 0.48, 27, (224, 231, 197), True, fade)
+        intro_line(line2, h * 0.545, 20, (191, 211, 165), False, fade)
+
+        if phase > 8.9:
+            title_fade = clamp((phase - 8.9) / 1.0, 0.0, 1.0)
+            title_size = max(66, int(94 * self.ui_scale))
+            title = self.font(title_size, True).render("AETHERFALL", True, (246, 242, 207))
+            title.set_alpha(int(255 * title_fade))
+            self.screen.blit(title, title.get_rect(center=(cx, int(h * 0.675))))
+            intro_line("DAS FLÜSTERN DES WALDES", h * 0.745, 22,
+                       (192, 218, 155), True, title_fade)
+            intro_line("Drei Schreine. Vier verlorene Erinnerungen. Ein erwachender Wald.",
+                       h * 0.80, 14, (211, 216, 185), False, title_fade)
+
+        intro_line("LEERTASTE ODER ENTER  ·  WEITER", h * 0.92, 14,
+                   (224, 226, 194), True, 0.72)
     def draw_ground(self):
         surface = self.screen
         w, h = surface.get_size()
@@ -1282,8 +1397,57 @@ class Game:
         if -70<sx<self.screen.get_width()+70 and -70<sy<self.screen.get_height()+70:
             self.draw_person(npc["pos"],npc["coat"],npc["hair"],
                              self.elapsed*1.2+npc["pos"][0]*.01,(1.0,0.0),False)
-            self.text(self.screen,npc["name"],(sx,sy-48),10,C["white"],"midbottom",True)
-            self.glow((sx,sy-18),"cyan",.38)
+            self.text(self.screen,npc["name"],(sx,sy-54),13,C["white"],"midbottom",True)
+            self.glow((sx,sy-18),"mint",.46)
+
+    def draw_dialogue(self):
+        if not self.dialogue:
+            return
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        shade = rgba_surface((w, h))
+        shade.fill((2, 7, 5, 142))
+        self.screen.blit(shade, (0, 0))
+        panel_w = min(int(1160 * scale), w - 56)
+        panel_h = min(int(238 * scale), h - 48)
+        x = (w - panel_w) // 2
+        y = h - panel_h - int(28 * scale)
+        self.panel((x, y, panel_w, panel_h), 246, (167, 190, 132))
+        npc = self.dialogue
+        coat = npc.get("coat", (65, 155, 151))
+        sprite_name = "echo"
+        if coat[2] > 175:
+            sprite_name = "archivist"
+        elif coat[0] > 120:
+            sprite_name = "warden"
+        portrait = pygame.transform.smoothscale(self.person_sprites[sprite_name][0], (112, 150))
+        self.screen.blit(portrait, (x + int(32 * scale), y + int(42 * scale)))
+        self.text(self.screen, npc.get("name", "WALDGEIST"),
+                  (x + int(176 * scale), y + int(28 * scale)),
+                  23, (220, 226, 183), bold=True)
+
+        body_font = self.font(21, False)
+        words = str(npc.get("line", "")).split()
+        lines = []
+        current = ""
+        max_width = panel_w - int(224 * scale)
+        for word in words:
+            candidate = (current + " " + word).strip()
+            if current and body_font.size(candidate)[0] > max_width:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            lines.append(current)
+        line_y = y + int(78 * scale)
+        for line in lines[:3]:
+            self.screen.blit(body_font.render(line, True, (239, 238, 215)),
+                             (x + int(176 * scale), line_y))
+            line_y += body_font.get_linesize() + int(5 * scale)
+        self.text(self.screen, "E / ENTER / LEERTASTE  ·  WEITER",
+                  (x + panel_w - int(26 * scale), y + panel_h - int(22 * scale)),
+                  13, (183, 199, 151), "bottomright", True)
 
     def draw_portal(self):
         x, y = self.world_point((3100, 1150))
@@ -1825,6 +1989,8 @@ class Game:
                 self.draw_pause()
             elif self.state == "tutorial":
                 self.draw_tutorial()
+            elif self.state == "dialogue":
+                self.draw_dialogue()
             elif self.state == "inventory":
                 self.draw_status()
             elif self.state == "archive":
@@ -2043,6 +2209,11 @@ class Game:
                     self.tutorial_done = True
                     self.state = "playing"
                     self.save(quiet=True)
+                    self.keys.clear()
+            elif self.state == "dialogue":
+                if event.key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
+                    self.dialogue = None
+                    self.state = "playing"
                     self.keys.clear()
             elif self.state == "playing":
                 if event.key == pygame.K_ESCAPE:
