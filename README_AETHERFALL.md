@@ -1,6 +1,6 @@
 # AETHERFALL: THE LAST SIGNAL — Reforged 2D
 
-**Version 3.5.0** · Python 3 · pygame-ce · cinematic top-down 2D exploration adventure
+**Version 3.6.0** · Python 3 · pygame-ce · cinematic top-down 2D exploration adventure
 
 ## Install on Ubuntu
 
