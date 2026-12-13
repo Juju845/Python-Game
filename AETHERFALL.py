@@ -13,7 +13,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
-VERSION = "4.3.0"
+VERSION = "4.4.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
@@ -391,7 +391,8 @@ class Game:
         self.stars = [(random.randrange(2000), random.randrange(1200),
                        random.choice((1, 1, 1, 2, 2))) for _ in range(190)]
         self.player = {"x": 500.0, "y": 1150.0, "stamina": 100.0,
-                       "speed": 245.0, "walk": 0.0, "face": (1.0, 0.0)}
+                       "speed": 245.0, "walk": 0.0, "face": (1.0, 0.0),
+                       "vx": 0.0, "vy": 0.0}
         self.beacons = [
             {"id": 0, "name": "Wurzelquelle", "pos": (620, 540), "zone": 0,
              "echo_need": 1, "trial": [0, 2, 1]},
@@ -404,7 +405,7 @@ class Game:
         self.dialogue = None
         self.npcs = [
             {"pos": (500, 1310), "name": "MIRA",
-             "line": "Im Dämmerhain liegt ein Echo. Der Echosucher zeigt dir seine Spur. Präge dir am Schrein die drei Runen ein und wiederhole sie mit den Pfeiltasten.",
+             "line": "Im Dämmerhain liegt ein Echo. Der Echosucher zeigt dir seine Spur. Auch alte Orte erzählen Geschichten: Achte auf Mondquell, Wurzelbogen und Flüsterlichtung.",
              "coat": (65, 155, 151), "hair": (36, 48, 62)},
             {"pos": (1740, 1060), "name": "ELIAN",
              "line": "Die Moosruinen bewahren zwei Echos. Dort ist die Resonanzfolge länger. Schau genau hin, bevor du die Runen wiederholst.",
@@ -413,9 +414,18 @@ class Game:
              "line": "Am Nebelsee wartet das letzte Echo. Bestehe die längste Resonanzprüfung und das Waldherz wird wieder schlagen.",
              "coat": (167, 104, 71), "hair": (47, 42, 42)},
         ]
+        self.landmarks = [
+            {"id": 0, "name": "MONDQUELL", "pos": (260, 720), "zone": 0,
+             "kind": "spring", "lore": "Klares Wasser erinnert sich an jeden Stern."},
+            {"id": 1, "name": "WURZELBOGEN", "pos": (910, 390), "zone": 0,
+             "kind": "arch", "lore": "Ein uralter Baum bewacht den vergessenen Pfad."},
+            {"id": 2, "name": "FLÜSTERLICHTUNG", "pos": (300, 1740), "zone": 0,
+             "kind": "glade", "lore": "Im Wind klingt die Stimme des Waldes."}
+        ]
         self.activated = set()
         self.collected = set()
         self.echoes = set()
+        self.discovered_landmarks = set()
         self.scan_cd = 0.0
         self.trial_shrine = None
         self.trial_phase = "show"
@@ -434,6 +444,7 @@ class Game:
         self.ground_patches = []
         self.particles = []
         self.fireflies = []
+        self.leaves = []
         self.glows = {}
         self.glow_cache = {}
         self.gradient_cache = {}
@@ -556,7 +567,9 @@ class Game:
             "ash": ((91, 73, 60), (60, 52, 48), (139, 103, 75)),
             "sand": ((167, 146, 104), (117, 103, 77), (208, 186, 133)),
             "water": ((21, 73, 67), (12, 45, 44), (82, 151, 126)),
-            "moss": ((58, 91, 54), (34, 64, 42), (112, 145, 78))
+            "moss": ((58, 91, 54), (34, 64, 42), (112, 145, 78)),
+            "wildflower": ((75, 111, 57), (43, 76, 43), (160, 164, 94)),
+            "leaf_litter": ((78, 91, 48), (49, 61, 37), (139, 131, 72))
         }
         for kind, (base, shadow, light) in tile_specs.items():
             variants = []
@@ -569,17 +582,25 @@ class Game:
                     tone = rng.choice((base, shadow, light))
                     size = rng.choice((1, 1, 2, 3))
                     pygame.draw.rect(tile, tone, (x, y, size, size))
-                if kind in ("grass", "forest", "moss"):
-                    for _ in range(16):
+                if kind in ("grass", "forest", "moss", "wildflower", "leaf_litter"):
+                    for _ in range(16 if kind != "wildflower" else 24):
                         x, y = rng.randrange(5, 59), rng.randrange(9, 61)
                         pygame.draw.line(tile, rng.choice((light, shadow)), (x, y),
                                          (x - rng.randrange(1, 4), y - rng.randrange(3, 8)), 1)
-                    if variant in (1, 3):
-                        x, y = rng.randrange(10, 55), rng.randrange(14, 55)
-                        flower = rng.choice(((235, 220, 180), (197, 166, 211), (240, 197, 123)))
-                        pygame.draw.circle(tile, (53, 91, 49), (x, y + 2), 3)
-                        pygame.draw.circle(tile, flower, (x, y), 2)
-                        pygame.draw.circle(tile, (245, 227, 156), (x, y), 1)
+                    if variant in (1, 3) or kind == "wildflower":
+                        flower_count = 5 if kind == "wildflower" else 1
+                        for _flower in range(flower_count):
+                            x, y = rng.randrange(7, 57), rng.randrange(12, 57)
+                            flower = rng.choice(((235, 220, 180), (197, 166, 211),
+                                                 (240, 197, 123), (220, 202, 151)))
+                            pygame.draw.circle(tile, (53, 91, 49), (x, y + 2), 3)
+                            pygame.draw.circle(tile, flower, (x, y), 2)
+                            pygame.draw.circle(tile, (245, 227, 156), (x, y), 1)
+                    if kind == "leaf_litter":
+                        for _leaf in range(18):
+                            x, y = rng.randrange(4, 60), rng.randrange(4, 60)
+                            pygame.draw.ellipse(tile, rng.choice(((125, 108, 57),
+                                (151, 129, 68), (92, 111, 57))), (x, y, 4, 2))
                     if kind == "forest":
                         pygame.draw.ellipse(tile, (21, 52, 37), (3, 42, 22, 14))
                         pygame.draw.ellipse(tile, (65, 103, 58), (35, 3, 25, 19))
@@ -792,6 +813,32 @@ class Game:
                             zone = 0 if ix * tile < 1080 else 1 if ix * tile < 2140 else 2
                             if abs(ox) + abs(oy) <= 1:
                                 terrain[iy][ix] = "path" if zone != 1 else "moss" if terrain[iy][ix] != "water" else "path"
+        # Dämmerhain gets its own winding brook and three gentle clearings.
+        for ty in range(self.terrain_rows):
+            y = ty * tile + tile // 2
+            creek_x = 410 + math.sin(y * .0038) * 126 + math.sin(y * .0105) * 34
+            for tx in range(self.terrain_cols):
+                x = tx * tile + tile // 2
+                if 150 <= x <= 1050 and abs(x - creek_x) < 25:
+                    terrain[ty][tx] = "water"
+
+        for landmark in self.landmarks:
+            lx, ly = landmark["pos"]
+            radius = 138 if landmark["kind"] != "glade" else 168
+            for ty in range(max(0, int((ly - radius) // tile)),
+                            min(self.terrain_rows, int((ly + radius) // tile) + 1)):
+                for tx in range(max(0, int((lx - radius) // tile)),
+                                min(self.terrain_cols, int((lx + radius) // tile) + 1)):
+                    wx, wy = tx * tile + tile // 2, ty * tile + tile // 2
+                    if dist((wx, wy), (lx, ly)) < radius and terrain[ty][tx] != "water":
+                        terrain[ty][tx] = "wildflower" if rng.random() < .38 else "grass"
+
+        # Fallen leaves collect below the oldest trees, deeper into the first region.
+        for ty in range(self.terrain_rows):
+            for tx in range(min(self.terrain_cols, 1080 // tile)):
+                if terrain[ty][tx] == "forest" and rng.random() < .13:
+                    terrain[ty][tx] = "leaf_litter"
+
         self.terrain_grid = terrain
         self.terrain_variants = [[rng.randrange(5) for _ in range(self.terrain_cols)]
                                  for _ in range(self.terrain_rows)]
@@ -800,6 +847,7 @@ class Game:
         safe = [((500, 1150), 180), ((3100, 1150), 150)]
         safe.extend((b["pos"], 145) for b in self.beacons)
         safe.extend((n["pos"], 95) for n in self.npcs)
+        safe.extend((landmark["pos"], 150) for landmark in self.landmarks)
 
         route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
                  (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
@@ -889,6 +937,20 @@ class Game:
         for _ in range(90):
             self.fireflies.append([rng.randrange(WORLD[0]), rng.randrange(WORLD[1]),
                                    rng.random() * math.tau, rng.uniform(.25, .65)])
+        self.leaves = []
+        for _ in range(46):
+            self.leaves.append([rng.randrange(60, 1040), rng.randrange(WORLD[1]),
+                                rng.random() * math.tau, rng.uniform(10.0, 24.0),
+                                rng.uniform(2.0, 4.5)])
+        self.ground_marks = []
+        mark_rng = random.Random(4408)
+        for _ in range(250):
+            self.ground_marks.append({
+                "pos": (mark_rng.randrange(55, 1060), mark_rng.randrange(55, WORLD[1] - 55)),
+                "kind": mark_rng.choice(("flower", "fern", "mushroom")),
+                "variant": mark_rng.randrange(4),
+                "phase": mark_rng.random() * math.tau
+            })
     def notice(self, message, duration=3.0):
         self.banner = message
         self.banner_t = duration
@@ -922,11 +984,12 @@ class Game:
             pass
     def save(self, quiet=False):
         data = {
-            "version": 7,
+            "version": 8,
             "player": {"x": self.player["x"], "y": self.player["y"]},
             "shrines": sorted(self.activated),
             "gathered": sorted(self.collected),
             "echoes": sorted(self.echoes),
+            "landmarks": sorted(self.discovered_landmarks),
             "resources": self.resources,
             "play_time": self.play_time,
             "tutorial_done": self.tutorial_done
@@ -970,6 +1033,12 @@ class Game:
                 self.echoes = set()
                 if not quiet:
                     self.notice("Neue Resonanzprüfungen: Deine Vorräte bleiben, die Schreine beginnen neu.", 5.0)
+            self.discovered_landmarks = set()
+            if save_version >= 8:
+                self.discovered_landmarks = {
+                    int(i) for i in data.get("landmarks", [])
+                    if str(i).isdigit() and 0 <= int(i) < len(self.landmarks)
+                }
             loaded = data.get("resources", {})
             self.resources = {
                 key: max(0, min(99, int(loaded.get(key, 0))))
@@ -990,6 +1059,9 @@ class Game:
         candidates.extend((dist(player_pos, node["pos"]), "resource", node)
                           for node in self.gather_nodes if node["id"] not in self.collected)
         candidates.extend((dist(player_pos, npc["pos"]), "npc", npc) for npc in self.npcs)
+        candidates.extend((dist(player_pos, landmark["pos"]), "landmark", landmark)
+                          for landmark in self.landmarks
+                          if landmark["id"] not in self.discovered_landmarks)
         if len(self.activated) == len(self.beacons):
             candidates.append((dist(player_pos, (3100, 1150)), "heart",
                                {"name": "HERZBAUM", "pos": (3100, 1150)}))
@@ -1090,6 +1162,13 @@ class Game:
                 self.notice(f"+1 {label}  ·  GESAMT {self.resources[obj['type']]}")
                 self.burst(obj["pos"], (126, 158, 91), 9, 0.38)
             self.save(quiet=True)
+        elif kind == "landmark":
+            self.discovered_landmarks.add(obj["id"])
+            self.resources["seed"] = min(99, self.resources["seed"] + 1)
+            self.audio.play("complete")
+            self.notice(obj["name"] + " ENTDECKT  ·  " + obj["lore"], 4.8)
+            self.burst(obj["pos"], (191, 207, 135), 30, 0.55)
+            self.save(quiet=True)
         elif kind == "shrine":
             self.start_trial(obj)
         elif kind == "npc":
@@ -1123,19 +1202,38 @@ class Game:
         dx -= int(pygame.K_a in self.keys or pygame.K_LEFT in self.keys)
         dy = int(pygame.K_s in self.keys or pygame.K_DOWN in self.keys)
         dy -= int(pygame.K_w in self.keys or pygame.K_UP in self.keys)
-        if not (dx or dy):
-            self.player["walk"] = 0.0
-            self.player["stamina"] = min(100, self.player["stamina"] + 22 * dt)
-            return
-        magnitude = math.hypot(dx, dy)
-        dx, dy = dx / magnitude, dy / magnitude
         player = self.player
-        sprint = (pygame.K_LSHIFT in self.keys or pygame.K_RSHIFT in self.keys) and player["stamina"] > 2
+        has_input = bool(dx or dy)
+        if has_input:
+            magnitude = math.hypot(dx, dy)
+            dx, dy = dx / magnitude, dy / magnitude
+        sprint = has_input and (
+            pygame.K_LSHIFT in self.keys or pygame.K_RSHIFT in self.keys
+        ) and player["stamina"] > 2
         speed = player["speed"] * (1.55 if sprint else 1.0)
-        player["stamina"] = max(0, player["stamina"] - (29 if sprint else -17) * dt)
+        target_vx = dx * speed if has_input else 0.0
+        target_vy = dy * speed if has_input else 0.0
+
+        # A little acceleration and drag make starts, stops and direction changes feel natural.
+        response = min(1.0, dt * (8.5 if has_input else 10.5))
+        player["vx"] = player.get("vx", 0.0) + (target_vx - player.get("vx", 0.0)) * response
+        player["vy"] = player.get("vy", 0.0) + (target_vy - player.get("vy", 0.0)) * response
+        velocity = math.hypot(player["vx"], player["vy"])
+        if velocity < 2.5 and not has_input:
+            player["vx"] = player["vy"] = 0.0
+            player["walk"] = 0.0
+            player["stamina"] = min(100, player["stamina"] + 22 * dt)
+            self.footstep_t = max(0.0, self.footstep_t - dt)
+            return
+
+        if sprint and velocity > 18:
+            player["stamina"] = max(0, player["stamina"] - 29 * dt)
+        else:
+            player["stamina"] = min(100, player["stamina"] + 17 * dt)
+
         old_x, old_y = player["x"], player["y"]
-        next_x = clamp(old_x + dx * speed * dt, 24, WORLD[0] - 24)
-        next_y = clamp(old_y + dy * speed * dt, 24, WORLD[1] - 24)
+        next_x = clamp(old_x + player["vx"] * dt, 24, WORLD[0] - 24)
+        next_y = clamp(old_y + player["vy"] * dt, 24, WORLD[1] - 24)
 
         def collides(x, y):
             body = pygame.Rect(int(x - 11), int(y - 10), 22, 20)
@@ -1147,19 +1245,30 @@ class Game:
         else:
             if not collides(next_x, old_y):
                 player["x"] = next_x
+            else:
+                player["vx"] = 0.0
             if not collides(old_x, next_y):
                 player["y"] = next_y
-        player["face"] = (dx, dy)
-        player["walk"] += dt * (13 if sprint else 8.5)
-        self.distance += speed * dt
+            else:
+                player["vy"] = 0.0
+
+        moved_x, moved_y = player["x"] - old_x, player["y"] - old_y
+        moved = math.hypot(moved_x, moved_y)
+        actual_speed = moved / max(dt, 0.0001)
+        if moved > 0.05:
+            player["face"] = (moved_x / moved, moved_y / moved)
+            player["walk"] += dt * (13 if sprint else 8.5) * clamp(actual_speed / max(speed, 1), .2, 1.0)
+            self.distance += moved
+
         self.footstep_t -= dt
-        if self.footstep_t <= 0:
+        if actual_speed > 42 and self.footstep_t <= 0:
             self.audio.play(random.choice(("footstep00", "footstep02",
                                            "footstep06", "footstep09")))
             zone = 0 if player["x"] < 1080 else 1 if player["x"] < 2140 else 2
-            dust = ((75, 143, 111), (91, 150, 178), (177, 115, 82))[zone]
-            self.burst((player["x"] - dx * 12, player["y"] + 17), dust, 3, 0.28)
-            self.footstep_t = 0.34 if sprint else 0.48
+            dust = ((92, 151, 94), (91, 150, 178), (177, 115, 82))[zone]
+            self.burst((player["x"] - player["face"][0] * 12,
+                        player["y"] + 17), dust, 3, 0.28)
+            self.footstep_t = 0.30 if sprint else 0.44
 
     def update(self, dt):
         self.elapsed += dt
@@ -1200,6 +1309,18 @@ class Game:
             mote[2] += dt * mote[3]
             mote[0] += math.cos(mote[2]) * 8 * dt
             mote[1] += math.sin(mote[2] * 0.8) * 6 * dt
+        wind = math.sin(self.elapsed * .42) * 8.0 + 5.0
+        for leaf in self.leaves:
+            leaf[2] += dt * (1.2 + leaf[3] * .025)
+            leaf[0] += (wind + math.sin(leaf[2] * 1.7) * 12.0) * dt
+            leaf[1] += leaf[3] * dt
+            if leaf[1] > WORLD[1] + 20:
+                leaf[1] = -20
+                leaf[0] = random.randrange(60, 1040)
+            if leaf[0] < 50:
+                leaf[0] = 1050
+            elif leaf[0] > 1060:
+                leaf[0] = 55
 
         if self.autosave_timer >= 40:
             self.save(quiet=True)
@@ -1505,6 +1626,30 @@ class Game:
                 else:
                     pygame.draw.line(surface, (115, 150, 126), (sx - 3, sy),
                                      (sx + 4, sy + 1), 1)
+
+        # Hand-placed ground details give Dämmerhain a softer, less tiled forest floor.
+        for mark in self.ground_marks:
+            wx, wy = mark["pos"]
+            if wx < cx - 12 or wx > cx + w + 12 or wy < cy - 12 or wy > cy + h + 12:
+                continue
+            sx, sy = int(wx - cx), int(wy - cy)
+            sway = math.sin(self.elapsed * .85 + mark["phase"]) * 2.0
+            if mark["kind"] == "flower":
+                petal = ((226, 211, 170), (194, 172, 202), (230, 190, 126), (191, 207, 150))[mark["variant"]]
+                pygame.draw.line(surface, (58, 105, 58), (sx, sy + 5), (int(sx + sway), sy - 3), 2)
+                pygame.draw.circle(surface, petal, (int(sx + sway), sy - 4), 3)
+                pygame.draw.circle(surface, (243, 224, 159), (int(sx + sway), sy - 4), 1)
+            elif mark["kind"] == "fern":
+                for side in (-1, 1):
+                    pygame.draw.line(surface, (48, 96, 49), (sx, sy + 5),
+                                     (int(sx + side * (7 + sway)), sy - 7), 2)
+                    pygame.draw.ellipse(surface, (91, 139, 73),
+                                        (int(sx + side * (4 + sway)) - 4, sy - 7, 7, 3))
+            else:
+                cap = (153, 111, 91) if mark["variant"] % 2 else (188, 157, 117)
+                pygame.draw.line(surface, (207, 195, 164), (sx, sy + 4), (sx, sy - 2), 2)
+                pygame.draw.ellipse(surface, cap, (sx - 5, sy - 6, 10, 6))
+                pygame.draw.ellipse(surface, (230, 212, 174), (sx - 2, sy - 5, 3, 2))
     def draw_obstacle(self,item):
         rect=item["rect"];cx,cy=self.camera
         x=int(rect.centerx-cx);ground=int(rect.bottom-cy+item["size"]*.22)
@@ -1602,6 +1747,73 @@ class Game:
             pygame.draw.polygon(self.screen, (78, 142, 169), points)
             pygame.draw.polygon(self.screen, (194, 231, 224), points, 2)
             pygame.draw.line(self.screen, (231, 247, 215), (x, yy - 18), (x, yy + 2), 2)
+    def draw_landmark(self, landmark):
+        x, y = self.world_point(landmark["pos"])
+        if x < -170 or y < -170 or x > self.screen.get_width() + 170 or y > self.screen.get_height() + 170:
+            return
+        discovered = landmark["id"] in self.discovered_landmarks
+        pulse = .5 + .5 * math.sin(self.elapsed * 1.6 + landmark["id"])
+        pygame.draw.ellipse(self.screen, (9, 20, 13), (x - 76, y + 18, 152, 28))
+        if landmark["kind"] == "spring":
+            pygame.draw.ellipse(self.screen, (44, 71, 54), (x - 66, y - 22, 132, 66))
+            pygame.draw.ellipse(self.screen, (22, 75, 75), (x - 56, y - 18, 112, 54))
+            pygame.draw.ellipse(self.screen, (77, 139, 124), (x - 45, y - 13, 91, 43), 3)
+            pygame.draw.arc(self.screen, (164, 211, 174), (x - 35, y - 8, 70, 30),
+                            .25 + self.elapsed * .08, 2.4 + self.elapsed * .08, 2)
+            for ox, oy, radius in ((-55, 5, 13), (48, -1, 15), (-22, -21, 8), (31, 24, 9)):
+                pygame.draw.ellipse(self.screen, (71, 88, 65), (x + ox - radius, y + oy - radius // 2,
+                                                                  radius * 2, radius))
+                pygame.draw.arc(self.screen, (144, 156, 112),
+                                (x + ox - radius, y + oy - radius // 2, radius * 2, radius),
+                                .2, 2.3, 2)
+            for ox in (-36, 38):
+                pygame.draw.line(self.screen, (61, 117, 65), (x + ox, y + 16),
+                                 (x + ox - 5, y - 26), 3)
+                pygame.draw.ellipse(self.screen, (125, 164, 86), (x + ox - 12, y - 27, 15, 7))
+        elif landmark["kind"] == "arch":
+            # A giant fallen root forms a living arch over the old footpath.
+            pygame.draw.lines(self.screen, (42, 53, 34), False,
+                              [(x - 62, y + 19), (x - 53, y - 35), (x - 23, y - 68),
+                               (x + 5, y - 74), (x + 34, y - 50), (x + 57, y + 12)], 22)
+            pygame.draw.lines(self.screen, (112, 92, 53), False,
+                              [(x - 62, y + 14), (x - 51, y - 34), (x - 22, y - 63),
+                               (x + 5, y - 68), (x + 31, y - 46), (x + 56, y + 10)], 12)
+            pygame.draw.lines(self.screen, (157, 133, 77), False,
+                              [(x - 50, y - 34), (x - 22, y - 63), (x + 5, y - 68)], 3)
+            for ox, oy in ((-42, -38), (20, -55), (48, -13)):
+                pygame.draw.ellipse(self.screen, (73, 123, 61), (x + ox - 12, y + oy - 5, 24, 9))
+            for ox in (-67, 63):
+                pygame.draw.line(self.screen, (74, 105, 52), (x + ox, y + 15),
+                                 (x + ox + (12 if ox < 0 else -12), y - 23), 4)
+        else:
+            # The clearing is a ring of soft flowers around three old standing stones.
+            pygame.draw.ellipse(self.screen, (72, 103, 56), (x - 78, y - 26, 156, 66))
+            pygame.draw.ellipse(self.screen, (104, 137, 71), (x - 62, y - 18, 124, 49), 2)
+            for ox, oy, height in ((-36, 0, 34), (2, -13, 47), (39, 3, 29)):
+                points = [(x + ox - 13, y + oy + 12), (x + ox - 10, y + oy - height + 8),
+                           (x + ox, y + oy - height), (x + ox + 11, y + oy - height + 8),
+                           (x + ox + 13, y + oy + 12)]
+                pygame.draw.polygon(self.screen, (64, 77, 60), points)
+                pygame.draw.polygon(self.screen, (127, 141, 101), points, 2)
+                pygame.draw.line(self.screen, (167, 177, 124), (x + ox - 5, y + oy - height + 8),
+                                 (x + ox - 1, y + oy + 8), 2)
+            for index in range(12):
+                angle = index * math.tau / 12
+                fx = x + int(math.cos(angle) * 65)
+                fy = y + int(math.sin(angle) * 25)
+                pygame.draw.circle(self.screen, (218, 202, 151), (fx, fy), 3)
+                pygame.draw.circle(self.screen, (245, 227, 169), (fx, fy), 1)
+
+        if not discovered:
+            self.glow((x, y - 28), "mint", .22 + pulse * .16)
+        else:
+            pygame.draw.circle(self.screen, (219, 211, 151), (x, y - 54), 5, 2)
+        player_distance = dist((self.player["x"], self.player["y"]), landmark["pos"])
+        if player_distance < 190:
+            label_colour = (235, 232, 198) if not discovered else (222, 214, 159)
+            self.text(self.screen, landmark["name"], (x, y - 91), 11,
+                      label_colour, "midbottom", True)
+
     def draw_person(self,position,coat,hair,walking=0.0,facing=(1.0,0.0),is_player=False):
         x,y=self.world_point(position)
         if is_player:
@@ -1843,9 +2055,33 @@ class Game:
             sy = int(y - cy + math.sin(phase + self.elapsed * .7) * 4)
             if 0 <= sx < self.screen.get_width() and 0 <= sy < self.screen.get_height():
                 if math.sin((phase + self.elapsed * .7) * 2) > .25:
-                    pygame.draw.circle(self.screen, (191, 190, 113), (sx, sy), 1)
-                    if int((phase + self.elapsed) * 2) % 5 == 0:
-                        pygame.draw.circle(self.screen, (126, 145, 86), (sx + 1, sy - 1), 2, 1)
+                    pygame.draw.circle(self.screen, (191, 190, 113), (sx, sy), 2)
+                    pygame.draw.circle(self.screen, (126, 145, 86), (sx, sy), 5, 1)
+
+        # Slow drifting leaves are visible only in the first, densely wooded region.
+        for x, y, phase, speed, size in self.leaves:
+            sx, sy = int(x - cx), int(y - cy + math.sin(phase) * 5)
+            if 0 <= sx < self.screen.get_width() and 0 <= sy < self.screen.get_height():
+                leaf_rect = pygame.Rect(sx - int(size), sy - max(1, int(size * .55)),
+                                        max(3, int(size * 2)), max(2, int(size)))
+                pygame.draw.ellipse(self.screen, (153, 137, 74), leaf_rect)
+                pygame.draw.line(self.screen, (205, 184, 112),
+                                 (sx - int(size * .6), sy), (sx + int(size * .6), sy), 1)
+
+    def draw_canopy_light(self):
+        # Soft moving sun shafts make the canopy feel open without washing out the HUD.
+        if self.player["x"] >= 1080:
+            return
+        w, h = self.screen.get_size()
+        light = rgba_surface((w, h))
+        for index in range(5):
+            travel = (self.elapsed * (9 + index * 2) + index * w * .23) % (w + 260) - 130
+            top = int(-h * .08 + index * h * .045)
+            points = [(int(travel), top), (int(travel + 70), top),
+                      (int(travel + 230), h), (int(travel + 125), h)]
+            pygame.draw.polygon(light, (214, 226, 166, 10 + index % 3 * 3), points)
+        self.screen.blit(light, (0, 0))
+
     def draw_lighting(self):
         w, h = self.screen.get_size()
         for shrine in self.beacons:
@@ -1883,6 +2119,10 @@ class Game:
             sx, sy = shrine["pos"]
             if -100 < sx - cx < w + 100 and -120 < sy - cy < h + 120:
                 queue.append((sy + 26, "shrine", shrine))
+        for landmark in self.landmarks:
+            lx, ly = landmark["pos"]
+            if -150 < lx - cx < w + 150 and -170 < ly - cy < h + 170:
+                queue.append((ly + 30, "landmark", landmark))
         for npc in self.npcs:
             nx, ny = npc["pos"]
             if -80 < nx - cx < w + 80 and -80 < ny - cy < h + 80:
@@ -1898,6 +2138,8 @@ class Game:
                 self.draw_resource_node(obj)
             elif kind == "shrine":
                 self.draw_beacon(obj)
+            elif kind == "landmark":
+                self.draw_landmark(obj)
             elif kind == "npc":
                 self.draw_npc(obj)
             elif kind == "heart":
@@ -1909,6 +2151,7 @@ class Game:
         for particle in self.particles:
             particle.draw(self.screen, self.camera)
         self.draw_fireflies()
+        self.draw_canopy_light()
         self.draw_lighting()
         self.draw_echo_reveals()
 
@@ -1960,6 +2203,13 @@ class Game:
             river.append(mini_project((wx, wy)))
         pygame.draw.lines(self.screen, (34, 61, 58), False, river, 4)
         pygame.draw.lines(self.screen, (92, 143, 127), False, river, 2)
+        # A second, thinner creek winds through the first region.
+        creek = []
+        for wy in range(80, 2240, 55):
+            wx = 410 + math.sin(wy * .0038) * 126 + math.sin(wy * .0105) * 34
+            creek.append(mini_project((wx, wy)))
+        pygame.draw.lines(self.screen, (29, 66, 59), False, creek, 3)
+        pygame.draw.lines(self.screen, (94, 148, 122), False, creek, 1)
         route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
                  (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
         route_points = [mini_project(point) for point in route]
@@ -1971,6 +2221,10 @@ class Game:
             colour = (232, 215, 151) if shrine["id"] in self.activated else (199, 171, 111)
             pygame.draw.circle(self.screen, (21, 37, 27), (bx, by), 6)
             pygame.draw.circle(self.screen, colour, (bx, by), 4, 2)
+        for landmark in self.landmarks:
+            lx, ly = mini_project(landmark["pos"])
+            colour = (229, 216, 154) if landmark["id"] in self.discovered_landmarks else (118, 151, 96)
+            pygame.draw.circle(self.screen, colour, (lx, ly), 3, 1)
         for npc in self.npcs:
             nx, ny = mini_project(npc["pos"])
             pygame.draw.circle(self.screen, (136, 194, 180), (nx, ny), 2)
@@ -1999,8 +2253,16 @@ class Game:
                    218, (143, 157, 104))
         self.text(self.screen, "DEINE EXPEDITION", (int(34 * scale), int(30 * scale)),
                   9, (206, 211, 166), bold=True)
-        self.text(self.screen, "Drei Resonanzprüfungen",
-                  (int(34 * scale), int(49 * scale)), 13, (243, 238, 208), bold=True)
+        current_zone = 0 if self.player["x"] < 1080 else 1 if self.player["x"] < 2140 else 2
+        zone_label = ZONES[current_zone]["name"]
+        zone_discoveries = sum(1 for landmark in self.landmarks
+                               if landmark["zone"] == current_zone
+                               and landmark["id"] in self.discovered_landmarks)
+        zone_total = sum(1 for landmark in self.landmarks if landmark["zone"] == current_zone)
+        subtitle = (f"{zone_label}  ·  {zone_discoveries}/{zone_total} ORTE"
+                    if zone_total else zone_label)
+        self.text(self.screen, subtitle,
+                  (int(34 * scale), int(49 * scale)), 12, (243, 238, 208), bold=True)
         track = pygame.Rect(int(34 * scale), int(78 * scale), int(236 * scale), int(7 * scale))
         pygame.draw.rect(self.screen, (35, 51, 35), track, border_radius=4)
         fill = track.copy()
@@ -2161,6 +2423,12 @@ class Game:
             river.append(project((wx, wy)))
         pygame.draw.lines(layer, (34, 60, 59), False, river, max(8, int(map_w * .010)))
         pygame.draw.lines(layer, (75, 132, 125), False, river, max(3, int(map_w * .004)))
+        creek = []
+        for wy in range(80, WORLD[1] - 60, 18):
+            wx = 410 + math.sin(wy * .0038) * 126 + math.sin(wy * .0105) * 34
+            creek.append(project((wx, wy)))
+        pygame.draw.lines(layer, (31, 62, 54), False, creek, max(4, int(map_w * .005)))
+        pygame.draw.lines(layer, (96, 148, 120), False, creek, max(2, int(map_w * .002)))
         route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
                  (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
         route_points = [project(point) for point in route]
@@ -2202,6 +2470,18 @@ class Game:
                     (point[0], point[1] + 7), (point[0] - 7, point[1])]
             pygame.draw.polygon(self.screen, colour, rune, 2)
             self.map_pin_rects[shrine["id"]] = pygame.Rect(point[0] - 17, point[1] - 17, 34, 34)
+
+        self.map_landmark_rects = {}
+        for landmark in self.landmarks:
+            lx, ly = project(landmark["pos"])
+            point = (inner.x + lx, inner.y + ly)
+            discovered = landmark["id"] in self.discovered_landmarks
+            colour = (227, 213, 147) if discovered else (123, 157, 101)
+            pygame.draw.circle(self.screen, (25, 43, 30), point, 8)
+            pygame.draw.circle(self.screen, colour, point, 5, 2)
+            if not discovered:
+                self.text(self.screen, "?", point, 8, (224, 229, 190), "center", True)
+            self.map_landmark_rects[landmark["id"]] = pygame.Rect(point[0] - 9, point[1] - 9, 18, 18)
 
         for npc in self.npcs:
             nx, ny = project(npc["pos"])
@@ -2278,6 +2558,9 @@ class Game:
                   (side.x + 22, info_y + 48), 11, (190, 211, 188), "topleft")
         self.text(self.screen, f"Entfernung: {distance} m",
                   (side.x + 22, info_y + 68), 11, (190, 211, 188), "topleft")
+        daemmerhain_found = len(self.discovered_landmarks)
+        self.text(self.screen, f"DÄMMERHAIN-GEHEIMNISSE: {daemmerhain_found}/3 ENTDECKT",
+                  (side.x + 22, info_y + 94), 10, (210, 218, 172), "topleft", True)
         if side.bottom - info_y > 132:
             legend_y = side.bottom - 72
             pygame.draw.circle(self.screen, (239, 233, 190), (side.x + 26, legend_y + 3), 5, 2)
@@ -2478,8 +2761,8 @@ class Game:
              "Mit M öffnest du den Atlas. Der helle Punkt zeigt dich, die Pfadlinie führt durch alle Regionen. Klicke einen Schrein an, um sein Ziel zu sehen.",
              "ATLAS", "M  ·  Karte öffnen/schließen  ·  J  ·  Tagebuch"),
             ("ERKUNDEN STATT ABARBEITEN",
-             "Sprich mit Mira, Elian und dem Waldhüter. Holz, Steine, Kräuter und Samen sind optionale Fundstücke – für die Schreine zählen deine Echos und die Runenprüfungen.",
-             "LOS GEHT'S", "WASD bewegen  ·  SHIFT sprinten  ·  E interagieren / TAB Inventar")
+             "Sprich mit Mira, Elian und dem Waldhüter. Entdecke Mondquell, Wurzelbogen und Flüsterlichtung mit E. Fundorte erscheinen im Atlas; Materialien bleiben optional.",
+             "LOS GEHT'S", "E  ·  Orte entdecken  ·  M  ·  Atlas  ·  SHIFT  ·  Sprinten")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
         page_count = len(pages)
@@ -2651,10 +2934,12 @@ class Game:
 
     def start_new(self):
         self.player.update({"x": 500.0, "y": 1150.0, "stamina": 100.0,
-                            "walk": 0.0, "face": (1.0, 0.0)})
+                            "walk": 0.0, "face": (1.0, 0.0),
+                            "vx": 0.0, "vy": 0.0})
         self.activated = set()
         self.collected = set()
         self.echoes = set()
+        self.discovered_landmarks = set()
         self.scan_t = 0.0
         self.scan_cd = 0.0
         self.dialogue = None
