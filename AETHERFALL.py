@@ -394,29 +394,38 @@ class Game:
                        "speed": 245.0, "walk": 0.0, "face": (1.0, 0.0)}
         self.beacons = [
             {"id": 0, "name": "Wurzelquelle", "pos": (620, 540), "zone": 0,
-             "cost": {"wood": 3, "stone": 2, "herb": 1, "seed": 0}},
+             "echo_need": 1, "trial": [0, 2, 1]},
             {"id": 1, "name": "Mondhain-Schrein", "pos": (1560, 1540), "zone": 1,
-             "cost": {"wood": 3, "stone": 3, "herb": 2, "seed": 1}},
+             "echo_need": 2, "trial": [2, 0, 3, 1]},
             {"id": 2, "name": "Sonnenhain-Altar", "pos": (2580, 650), "zone": 2,
-             "cost": {"wood": 4, "stone": 3, "herb": 2, "seed": 2}},
+             "echo_need": 1, "trial": [3, 1, 0, 2, 1]},
         ]
         self.memories = []
         self.dialogue = None
         self.npcs = [
             {"pos": (500, 1310), "name": "MIRA",
-             "line": "Der Wald ist verstummt. Sammle Holz, Stein und Kräuter, um die Schreine zu erneuern.",
+             "line": "Im Dämmerhain liegt ein Echo. Der Echosucher zeigt dir seine Spur. Präge dir am Schrein die drei Runen ein und wiederhole sie mit den Pfeiltasten.",
              "coat": (65, 155, 151), "hair": (36, 48, 62)},
             {"pos": (1740, 1060), "name": "ELIAN",
-             "line": "Jeder Schrein braucht andere Gaben. Schau auf die Karte und suche an den Lichtungen.",
+             "line": "Die Moosruinen bewahren zwei Echos. Dort ist die Resonanzfolge länger. Schau genau hin, bevor du die Runen wiederholst.",
              "coat": (94, 116, 190), "hair": (55, 57, 78)},
             {"pos": (2460, 1430), "name": "WALDHÜTER",
-             "line": "Wenn alle drei Schreine erwachen, öffnet sich der Weg zum Herzbaum im Osten.",
+             "line": "Am Nebelsee wartet das letzte Echo. Bestehe die längste Resonanzprüfung und das Waldherz wird wieder schlagen.",
              "coat": (167, 104, 71), "hair": (47, 42, 42)},
         ]
         self.activated = set()
         self.collected = set()
         self.echoes = set()
         self.scan_cd = 0.0
+        self.trial_shrine = None
+        self.trial_phase = "show"
+        self.trial_timer = 0.0
+        self.trial_index = 0
+        self.trial_input = []
+        self.trial_widgets = {}
+        self.map_focus = 0
+        self.map_pin_rects = {}
+        self.map_row_rects = {}
         self.read = set()
         self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
         self.gather_nodes = []
@@ -847,12 +856,14 @@ class Game:
         # Collectible natural materials are spread across all three forest regions.
         self.gather_nodes = []
         material_counts = {"wood": 14, "stone": 13, "herb": 16, "seed": 8, "echo": 4}
+        echo_zones = (0, 1, 1, 2)
+        echo_index = 0
         material_id = 0
         for kind, count in material_counts.items():
             for _ in range(count):
                 placed = False
                 for _attempt in range(260):
-                    zone = rng.randrange(3)
+                    zone = echo_zones[echo_index] if kind == "echo" else rng.randrange(3)
                     left = (0, 1080, 2140)[zone] + 90
                     right = (1080, 2140, 3110)[zone]
                     x = rng.randrange(left, right)
@@ -864,10 +875,12 @@ class Game:
                         continue
                     self.gather_nodes.append({
                         "id": material_id, "type": kind, "pos": (x, y),
-                        "variant": rng.randrange(3)
+                        "zone": zone, "variant": rng.randrange(3)
                     })
                     material_id += 1
                     placed = True
+                    if kind == "echo":
+                        echo_index += 1
                     break
                 if not placed:
                     continue
@@ -909,7 +922,7 @@ class Game:
             pass
     def save(self, quiet=False):
         data = {
-            "version": 6,
+            "version": 7,
             "player": {"x": self.player["x"], "y": self.player["y"]},
             "shrines": sorted(self.activated),
             "gathered": sorted(self.collected),
@@ -942,21 +955,21 @@ class Game:
             player = data.get("player", {})
             self.player["x"] = clamp(float(player.get("x", 500)), 25, WORLD[0] - 25)
             self.player["y"] = clamp(float(player.get("y", 1150)), 25, WORLD[1] - 25)
-            self.activated = {int(i) for i in data.get("shrines", [])
-                              if str(i).isdigit() and 0 <= int(i) < len(self.beacons)}
-            if save_version >= 6:
-                self.collected = {int(i) for i in data.get("gathered", [])
-                                  if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
-                echo_ids = {node["id"] for node in self.gather_nodes if node["type"] == "echo"}
+            echo_ids = {node["id"] for node in self.gather_nodes if node["type"] == "echo"}
+            self.collected = {int(i) for i in data.get("gathered", [])
+                              if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
+            if save_version >= 7:
+                self.activated = {int(i) for i in data.get("shrines", [])
+                                  if str(i).isdigit() and 0 <= int(i) < len(self.beacons)}
                 self.echoes = self.collected.intersection(echo_ids)
             else:
-                # The v4.0 world used different obstacle placement and node IDs.
-                # Preserve the player's resource stash and restored shrines, but
-                # let the new world repopulate its gather points consistently.
-                self.collected = set()
+                # The older shrine material loop is replaced by local memory trials.
+                # Keep the player's position and supplies, but restart shrine/echo progress.
+                self.activated = set()
+                self.collected.difference_update(echo_ids)
                 self.echoes = set()
                 if not quiet:
-                    self.notice("Die Fundorte wurden erneuert. Deine Vorräte und Schreine bleiben erhalten.", 4.0)
+                    self.notice("Neue Resonanzprüfungen: Deine Vorräte bleiben, die Schreine beginnen neu.", 5.0)
             loaded = data.get("resources", {})
             self.resources = {
                 key: max(0, min(99, int(loaded.get(key, 0))))
@@ -985,6 +998,72 @@ class Game:
         for _ in range(count):
             self.particles.append(Particle(position[0], position[1], colour, power))
 
+    def start_trial(self, shrine):
+        required = int(shrine.get("echo_need", 1))
+        found = sum(1 for node in self.gather_nodes
+                    if node["type"] == "echo" and node.get("zone") == shrine["zone"]
+                    and node["id"] in self.echoes)
+        if found < required:
+            missing = required - found
+            self.notice(f"{ZONES[shrine['zone']]['name']}: Noch {missing} Echo(s) suchen.", 3.8)
+            return
+        self.trial_shrine = shrine
+        self.trial_phase = "show"
+        self.trial_timer = 0.0
+        self.trial_index = 0
+        self.trial_input = []
+        self.trial_widgets = {}
+        self.state = "trial"
+        self.keys.clear()
+        self.audio.play("complete")
+
+    def answer_trial(self, rune):
+        if self.state != "trial" or self.trial_phase != "input":
+            return
+        sequence = self.trial_shrine["trial"]
+        expected = sequence[len(self.trial_input)]
+        if rune != expected:
+            self.trial_phase = "fail"
+            self.trial_timer = 0.0
+            self.trial_input = []
+            self.audio.play("beep_02")
+            return
+        self.trial_input.append(rune)
+        self.audio.play("on")
+        if len(self.trial_input) >= len(sequence):
+            shrine = self.trial_shrine
+            self.activated.add(shrine["id"])
+            self.trial_phase = "success"
+            self.state = "playing"
+            self.trial_shrine = None
+            self.show_banner(shrine["name"].upper() + " ERWACHT  ·  " +
+                             str(len(self.activated)) + "/3 RESONANZEN", 4.0)
+            self.audio.play("complete")
+            self.burst(shrine["pos"], (169, 205, 132), 42, 0.8)
+            self.save(quiet=True)
+
+    def update_trial(self, dt):
+        if self.state != "trial":
+            return
+        self.trial_timer += dt
+        if self.trial_phase == "show":
+            if self.trial_timer >= len(self.trial_shrine["trial"]) * 0.82 + 0.25:
+                self.trial_phase = "input"
+                self.trial_timer = 0.0
+                self.trial_index = 0
+                self.trial_input = []
+        elif self.trial_phase == "fail" and self.trial_timer >= 1.15:
+            self.trial_phase = "show"
+            self.trial_timer = 0.0
+            self.trial_index = 0
+            self.trial_input = []
+
+    def click_trial(self, position):
+        for rune, rect in self.trial_widgets.items():
+            if rect.collidepoint(position):
+                self.answer_trial(rune)
+                return
+
     def interact(self):
         target = self.nearest()
         if not target or target[0] > 108:
@@ -1012,29 +1091,14 @@ class Game:
                 self.burst(obj["pos"], (126, 158, 91), 9, 0.38)
             self.save(quiet=True)
         elif kind == "shrine":
-            cost = obj["cost"]
-            missing = [(key, amount - self.resources[key]) for key, amount in cost.items()
-                       if self.resources.get(key, 0) < amount]
-            if missing:
-                labels = {"wood": "Holz", "stone": "Stein", "herb": "Kräuter", "seed": "Licht-Samen"}
-                needed = ", ".join(f"{labels[key]} x{amount}" for key, amount in missing)
-                self.notice("FEHLT NOCH: " + needed, 4.4)
-                return
-            for key, amount in cost.items():
-                self.resources[key] -= amount
-            self.activated.add(obj["id"])
-            self.audio.play("complete")
-            self.notice(obj["name"].upper() + " ERWACHT  ·  " +
-                        str(len(self.activated)) + "/3 SCHREINE", 4.0)
-            self.burst(obj["pos"], (158, 185, 111), 26, 0.62)
-            self.save(quiet=True)
+            self.start_trial(obj)
         elif kind == "npc":
             self.dialogue = obj
             self.state = "dialogue"
             self.keys.clear()
             self.audio.play("beep_02")
         elif kind == "heart":
-            if len(self.activated) == 3 and len(self.echoes) >= 4:
+            if len(self.activated) == 3:
                 self.state = "victory"
                 self.audio.play("mission_clear_se")
                 self.save(quiet=True)
@@ -1112,6 +1176,9 @@ class Game:
             self.loading_t += dt
             if self.loading_t >= 1.65:
                 self.finish_loading()
+        if self.state == "trial":
+            self.update_trial(dt)
+            return
         if self.state != "playing":
             return
 
@@ -1786,7 +1853,7 @@ class Game:
                    218, (143, 157, 104))
         self.text(self.screen, "DEINE EXPEDITION", (int(34 * scale), int(30 * scale)),
                   9, (206, 211, 166), bold=True)
-        self.text(self.screen, "Drei Schreine · vier Echos",
+        self.text(self.screen, "Drei Resonanzprüfungen",
                   (int(34 * scale), int(49 * scale)), 13, (243, 238, 208), bold=True)
         track = pygame.Rect(int(34 * scale), int(78 * scale), int(236 * scale), int(7 * scale))
         pygame.draw.rect(self.screen, (35, 51, 35), track, border_radius=4)
@@ -1832,7 +1899,7 @@ class Game:
         target = self.nearest()
         if target and target[0] < 118:
             _, kind, obj = target
-            action = {"resource": "SAMMELN", "shrine": "SCHREIN REPARIEREN",
+            action = {"resource": "SAMMELN", "shrine": "RESONANZ STARTEN",
                       "npc": "SPRECHEN", "heart": "ZUM HERZBAUM"}.get(kind, "INTERAGIEREN")
             name = obj.get("name", "")
             if kind == "resource":
@@ -1891,43 +1958,205 @@ class Game:
                   10, C["muted"], "midtop")
 
     def draw_map(self):
-        self.draw_overlay_base("WALDKARTE", "Dämmerhain · Moosruinen · Nebelsee")
         w, h = self.screen.get_size()
-        map_w = min(int(900 * self.ui_scale), w - 100)
-        map_h = min(int(430 * self.ui_scale), h - 210)
-        x = (w - map_w) // 2
-        y = (h - map_h) // 2 - 4
-        map_rect = pygame.Rect(x, y, map_w, map_h)
-        pygame.draw.rect(self.screen, (24, 42, 30), map_rect, border_radius=10)
-        colours = ((49, 88, 49), (76, 88, 60), (47, 80, 75))
+        shade = rgba_surface((w, h))
+        shade.fill((3, 8, 7, 224))
+        self.screen.blit(shade, (0, 0))
+        self.text(self.screen, "ATLAS DES AETHERWALDES", (w // 2, 28),
+                  30, (236, 235, 205), "midtop", True)
+        self.text(self.screen, "Drei Regionen · verbundene Pfade · deine Resonanzziele",
+                  (w // 2, 69), 13, (177, 195, 154), "midtop")
+
+        margin = max(20, int(w * .022))
+        map_w = min(int(w * .68), int((h - 190) * WORLD[0] / WORLD[1]))
+        map_h = int(map_w * WORLD[1] / WORLD[0])
+        map_x, map_y = margin, 108
+        map_panel = pygame.Rect(map_x, map_y, map_w, map_h)
+        self.panel(map_panel, 246, (144, 166, 115))
+        inner = pygame.Rect(map_x + 14, map_y + 48, map_w - 28, map_h - 62)
+        layer = pygame.Surface(inner.size)
+        layer.fill((36, 62, 43))
+        zone_colours = ((63, 91, 53), (84, 89, 61), (52, 83, 78))
         for index, zone in enumerate(ZONES):
-            zx = x + int(zone["x"] / WORLD[0] * map_w)
-            zw = int(zone["w"] / WORLD[0] * map_w)
-            pygame.draw.rect(self.screen, colours[index], (zx, y, zw, map_h))
-            self.text(self.screen, zone["name"], (zx + zw // 2, y + 16),
-                      10, (218, 221, 178), "midtop", True)
+            left = int(zone["x"] / WORLD[0] * inner.w)
+            width = max(1, int(zone["w"] / WORLD[0] * inner.w))
+            pygame.draw.rect(layer, zone_colours[index], (left, 0, width, inner.h))
+            for band in range(13):
+                points = []
+                base_y = int((band + .5) * inner.h / 13)
+                for step in range(41):
+                    px = int(step * (inner.w - 1) / 40)
+                    wave = (math.sin(px * .021 + band * 1.25 + index) * 13 +
+                            math.sin(px * .008 - band * .65) * 8)
+                    py = int(clamp(base_y + wave, 2, inner.h - 2))
+                    points.append((px, py))
+                pygame.draw.lines(layer, (zone_colours[index][0] + 11,
+                                          zone_colours[index][1] + 9,
+                                          zone_colours[index][2] + 7), False, points, 1)
+
+        # Low-detail forest marks show density without hiding paths or objectives.
+        map_rng = random.Random(9204)
+        for _ in range(180):
+            wx = map_rng.randrange(40, WORLD[0] - 40)
+            wy = map_rng.randrange(40, WORLD[1] - 40)
+            px = int(wx / WORLD[0] * inner.w)
+            py = int(wy / WORLD[1] * inner.h)
+            tone = map_rng.choice(((39, 68, 42), (46, 76, 46), (53, 82, 54)))
+            pygame.draw.circle(layer, tone, (px, py), map_rng.choice((2, 3, 4)))
+
+        def project(position):
+            return (int(position[0] / WORLD[0] * inner.w),
+                    int(position[1] / WORLD[1] * inner.h))
+
+        # Winding river and the real footpath route used by the game world.
+        river = []
+        for wy in range(100, WORLD[1] - 80, 16):
+            wx = 1740 + math.sin(wy * .0035) * 118 + math.sin(wy * .009) * 28
+            river.append(project((wx, wy)))
+        pygame.draw.lines(layer, (34, 60, 59), False, river, max(8, int(map_w * .010)))
+        pygame.draw.lines(layer, (75, 132, 125), False, river, max(3, int(map_w * .004)))
+        route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
+                 (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
+        route_points = [project(point) for point in route]
+        pygame.draw.lines(layer, (48, 49, 35), False, route_points, max(9, int(map_w * .012)))
+        pygame.draw.lines(layer, (190, 163, 111), False, route_points, max(4, int(map_w * .005)))
+        for index in range(1, 3):
+            zx = int((1080 if index == 1 else 2140) / WORLD[0] * inner.w)
+            for py in range(0, inner.h, 18):
+                pygame.draw.line(layer, (133, 152, 109), (zx, py), (zx + 1, py + 7), 1)
+
+        self.screen.blit(layer, inner.topleft)
+        pygame.draw.rect(self.screen, (162, 181, 127), inner, 2, border_radius=4)
+
+        # Large region names, aligned to the actual landscape.
+        for zone, world_centre in zip(ZONES, ((520, 265), (1600, 260), (2670, 265))):
+            zx, zy = project(world_centre)
+            label = self.font(max(13, int(map_w * .020)), True).render(zone["name"], True,
+                                                                          (226, 225, 178))
+            label.set_alpha(205)
+            self.screen.blit(label, label.get_rect(center=(inner.x + zx, inner.y + zy)))
+
+        # Compass and landmark icons.
+        compass_x, compass_y = inner.right - 28, inner.y + 28
+        pygame.draw.polygon(self.screen, (224, 215, 162),
+                            [(compass_x, compass_y - 15), (compass_x - 6, compass_y + 4),
+                             (compass_x, compass_y), (compass_x + 6, compass_y + 4)])
+        self.text(self.screen, "N", (compass_x, compass_y - 29), 11,
+                  (239, 230, 187), "midbottom", True)
+        self.map_pin_rects = {}
+        self.map_row_rects = {}
         for shrine in self.beacons:
-            bx = x + int(shrine["pos"][0] / WORLD[0] * map_w)
-            by = y + int(shrine["pos"][1] / WORLD[1] * map_h)
-            colour = (221, 215, 160) if shrine["id"] in self.activated else (145, 130, 91)
-            pygame.draw.circle(self.screen, (30, 46, 30), (bx, by), 10)
-            pygame.draw.circle(self.screen, colour, (bx, by), 6)
+            sx, sy = project(shrine["pos"])
+            point = (inner.x + sx, inner.y + sy)
+            active = shrine["id"] in self.activated
+            colour = (233, 215, 147) if active else (202, 177, 112)
+            pygame.draw.circle(self.screen, (28, 43, 30), point, 15)
+            pygame.draw.circle(self.screen, colour, point, 11, 2)
+            rune = [(point[0], point[1] - 7), (point[0] + 7, point[1]),
+                    (point[0], point[1] + 7), (point[0] - 7, point[1])]
+            pygame.draw.polygon(self.screen, colour, rune, 2)
+            self.map_pin_rects[shrine["id"]] = pygame.Rect(point[0] - 17, point[1] - 17, 34, 34)
+
+        for npc in self.npcs:
+            nx, ny = project(npc["pos"])
+            pygame.draw.circle(self.screen, (26, 39, 36), (inner.x + nx, inner.y + ny), 8)
+            pygame.draw.circle(self.screen, (150, 203, 195), (inner.x + nx, inner.y + ny), 4)
+
         for node in self.gather_nodes:
-            if node["id"] not in self.collected:
-                mx = x + int(node["pos"][0] / WORLD[0] * map_w)
-                my = y + int(node["pos"][1] / WORLD[1] * map_h)
-                if node["type"] == "echo" and self.scan_t <= 0:
-                    continue
-                colour = {"wood": (167, 127, 84), "stone": (174, 178, 153),
-                          "herb": (132, 171, 103), "seed": (208, 193, 128),
-                          "echo": (160, 224, 228)}[node["type"]]
-                pygame.draw.circle(self.screen, colour, (mx, my),
-                                   3 if node["type"] == "echo" else 2)
-        px = x + int(self.player["x"] / WORLD[0] * map_w)
-        py = y + int(self.player["y"] / WORLD[1] * map_h)
-        pygame.draw.circle(self.screen, (247, 241, 210), (px, py), 7, 2)
-        self.text(self.screen, "PUNKTE: SCHREINE  ·  KLEINE MARKER: MATERIALIEN",
-                  (w // 2, y + map_h + 18), 9, (211, 213, 176), "midtop")
+            if node["type"] != "echo":
+                continue
+            if node["id"] not in self.collected and self.scan_t <= 0:
+                continue
+            nx, ny = project(node["pos"])
+            pos = (inner.x + nx, inner.y + ny)
+            colour = (128, 222, 230) if node["id"] not in self.collected else (225, 231, 183)
+            pygame.draw.polygon(self.screen, colour,
+                                [(pos[0], pos[1] - 6), (pos[0] + 5, pos[1]),
+                                 (pos[0], pos[1] + 6), (pos[0] - 5, pos[1])])
+        px, py = project((self.player["x"], self.player["y"]))
+        player_point = (inner.x + px, inner.y + py)
+        pulse = 8 + int(2 * math.sin(self.elapsed * 5.0))
+        pygame.draw.circle(self.screen, (240, 233, 195), player_point, pulse, 2)
+        pygame.draw.circle(self.screen, (250, 244, 215), player_point, 4)
+        fx, fy = self.player["face"]
+        pygame.draw.line(self.screen, (252, 239, 190), player_point,
+                         (player_point[0] + int(fx * 18), player_point[1] + int(fy * 18)), 2)
+
+        # Right-hand mission panel.
+        side_x = map_panel.right + 18
+        side_w = w - side_x - margin
+        side = pygame.Rect(side_x, map_y, side_w, map_h)
+        self.panel(side, 246, (144, 166, 115))
+        self.text(self.screen, "DEINE RESONANZREISE", (side.x + 22, side.y + 22),
+                  18, (231, 229, 193), "topleft", True)
+        self.text(self.screen, "Wähle einen Schrein auf der Karte oder hier.",
+                  (side.x + 22, side.y + 55), 11, (184, 197, 159), "topleft")
+
+        row_y = side.y + 91
+        self.map_row_rects = {}
+        for shrine in self.beacons:
+            row = pygame.Rect(side.x + 14, row_y, side.w - 28, 62)
+            self.map_row_rects[shrine["id"]] = row
+            selected = shrine["id"] == self.map_focus
+            active = shrine["id"] in self.activated
+            row_colour = (49, 72, 49) if selected else (29, 48, 36)
+            pygame.draw.rect(self.screen, row_colour, row, border_radius=7)
+            pygame.draw.rect(self.screen, (174, 189, 132) if selected else (85, 112, 78),
+                             row, 2 if selected else 1, border_radius=7)
+            found = sum(1 for node in self.gather_nodes
+                        if node["type"] == "echo" and node.get("zone") == shrine["zone"]
+                        and node["id"] in self.echoes)
+            status = "ERWECKT" if active else (
+                "PRÜFUNG BEREIT" if found >= shrine["echo_need"] else
+                f"{found}/{shrine['echo_need']} ECHOS")
+            status_colour = (211, 218, 165) if active else (170, 205, 196)
+            self.text(self.screen, ZONES[shrine["zone"]]["name"], (row.x + 12, row.y + 8),
+                      9, (174, 190, 150), "topleft", True)
+            self.text(self.screen, shrine["name"], (row.x + 12, row.y + 26),
+                      13, (239, 237, 207), "topleft", True)
+            self.text(self.screen, status, (row.right - 12, row.y + 29),
+                      9, status_colour, "topright", True)
+            row_y += 70
+
+        focus = self.beacons[max(0, min(len(self.beacons) - 1, self.map_focus))]
+        focus_found = sum(1 for node in self.gather_nodes
+                          if node["type"] == "echo" and node.get("zone") == focus["zone"]
+                          and node["id"] in self.echoes)
+        distance = int(dist((self.player["x"], self.player["y"]), focus["pos"]))
+        info_y = row_y + 2
+        self.text(self.screen, "AUSGEWÄHLTES ZIEL", (side.x + 22, info_y),
+                  10, (182, 198, 155), "topleft", True)
+        self.text(self.screen, focus["name"], (side.x + 22, info_y + 22),
+                  15, (240, 235, 202), "topleft", True)
+        self.text(self.screen, f"Echo-Spuren: {focus_found}/{focus['echo_need']}",
+                  (side.x + 22, info_y + 48), 11, (190, 211, 188), "topleft")
+        self.text(self.screen, f"Entfernung: {distance} m",
+                  (side.x + 22, info_y + 68), 11, (190, 211, 188), "topleft")
+        if side.bottom - info_y > 132:
+            legend_y = side.bottom - 72
+            pygame.draw.circle(self.screen, (239, 233, 190), (side.x + 26, legend_y + 3), 5, 2)
+            self.text(self.screen, "Du", (side.x + 39, legend_y - 5), 10, C["white"], "topleft")
+            pygame.draw.circle(self.screen, (219, 194, 131), (side.x + 95, legend_y + 3), 6, 2)
+            self.text(self.screen, "Schrein", (side.x + 108, legend_y - 5), 10, C["white"], "topleft")
+            pygame.draw.circle(self.screen, (150, 203, 195), (side.x + 193, legend_y + 3), 4)
+            self.text(self.screen, "NPC", (side.x + 205, legend_y - 5), 10, C["white"], "topleft")
+            self.text(self.screen, "Helle Rauten: gefundene Echos",
+                      (side.x + 22, legend_y + 25), 10, (187, 204, 176), "topleft")
+
+        self.text(self.screen, "M / ESC  ·  KARTE SCHLIESSEN     KLICK  ·  ZIEL AUSWÄHLEN",
+                  (w // 2, h - 28), 11, (201, 211, 180), "midtop", True)
+
+    def click_map(self, position):
+        for shrine_id, rect in self.map_row_rects.items():
+            if rect.collidepoint(position):
+                self.map_focus = shrine_id
+                self.audio.play("button1")
+                return
+        for shrine_id, rect in self.map_pin_rects.items():
+            if rect.collidepoint(position):
+                self.map_focus = shrine_id
+                self.audio.play("button1")
+                return
     def draw_memory_view(self):
         memory = self.active_memory
         rect = self.draw_overlay_base("ERINNERUNG GEBORGEN", "ARCHIVFRAGMENT  /  " + str(memory["id"] + 1).zfill(2))
@@ -2082,49 +2311,81 @@ class Game:
         w, h = self.screen.get_size()
         scale = self.ui_scale
         shade = rgba_surface((w, h))
-        shade.fill((3, 10, 5, 145))
+        shade.fill((3, 10, 7, 190))
         self.screen.blit(shade, (0, 0))
-        panel_w = min(int(740 * scale), w - 48)
-        panel_h = min(int(480 * scale), h - 48)
+        panel_w = min(int(920 * scale), w - 44)
+        panel_h = min(int(590 * scale), h - 44)
         rect = pygame.Rect((w - panel_w) // 2, (h - panel_h) // 2,
                            panel_w, panel_h)
-        self.panel(rect, 248, (164, 177, 119))
+        self.panel(rect, 250, (163, 181, 126))
         pages = [
-            ("WILLKOMMEN IM AETHERWALD",
-             "Erneuere drei Schreine und finde vier Echosplitter, um das Herz zu wecken.",
-             "BEWEGUNG", "WASD oder Pfeiltasten  ·  SHIFT zum Sprinten"),
-            ("SAMMLE, WAS DIE NATUR SCHENKT",
-             "Auf Lichtungen findest du Materialien. Vier Echosplitter sind verborgen.",
-             "ECHOS FINDEN", "Q zeigt ihre Positionen für kurze Zeit auf der Karte."),
-            ("ERWECKE DIE WALDSCHREINE",
-             "Jeder Schrein braucht bestimmte Materialien. Prüfe deinen Rucksack mit TAB.",
-             "REPARIEREN", "Stelle dich an einen Schrein und drücke E."),
-            ("FINDE DEN HERZBAUM",
-             "Drei Schreine und vier Echosplitter öffnen den Weg zum Herzbaum.",
-             "ERKUNDEN", "Q Echosucher  ·  M Karte  ·  J Tagebuch  ·  F5 Speichern")
+            ("DIE STILLE IST NICHT NATÜRLICH",
+             "Der Aetherwald hat seine Erinnerung verloren. Drei Resonanzschreine halten ihn zusammen. Du bist hier, um herauszufinden, was geschehen ist.",
+             "DEIN AUFTRAG", "Finde vier Echosplitter und erwecke alle drei Schreine."),
+            ("FOLGE DEN ECHOSPuren",
+             "Die Splitter liegen versteckt in den drei Regionen. Drücke Q, um ihre Spuren kurz aufzudecken. Der Impuls lädt danach wieder auf.",
+             "ECHOSUCHER", "Q  ·  6 Sekunden sichtbar  ·  14 Sekunden Abklingzeit"),
+            ("PRÄGE DIR DIE RUNEN EIN",
+             "Hast du genug Echos aus einer Region, gehe zu ihrem Schrein und drücke E. Merke dir die leuchtenden Zeichen und wiederhole die Folge.",
+             "RESONANZPRÜFUNG", "Pfeiltasten oder die vier Runenfelder anklicken."),
+            ("DIE KARTE IST DEIN KOMPASS",
+             "Mit M öffnest du den Atlas. Der helle Punkt zeigt dich, die Pfadlinie führt durch alle Regionen. Klicke einen Schrein an, um sein Ziel zu sehen.",
+             "ATLAS", "M  ·  Karte öffnen/schließen  ·  J  ·  Tagebuch"),
+            ("ERKUNDEN STATT ABARBEITEN",
+             "Sprich mit Mira, Elian und dem Waldhüter. Holz, Steine, Kräuter und Samen sind optionale Fundstücke – für die Schreine zählen deine Echos und die Runenprüfungen.",
+             "LOS GEHT'S", "WASD bewegen  ·  SHIFT sprinten  ·  E interagieren  ·  TAB Inventar")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
-        self.text(self.screen, "DEIN ERSTES KAPITEL  ·  " + str(self.tutorial_page + 1) + " / 4",
-                  (rect.x + int(42 * scale), rect.y + int(34 * scale)),
-                  9, (202, 211, 168), bold=True)
-        self.text(self.screen, title, (rect.centerx, rect.y + int(86 * scale)),
-                  22, (239, 234, 196), "midtop", True)
-        self.text(self.screen, body, (rect.centerx, rect.y + int(165 * scale)),
-                  12, (221, 224, 197), "midtop")
-        self.text(self.screen, tag, (rect.centerx, rect.y + int(235 * scale)),
-                  10, (190, 204, 146), "midtop", True)
-        self.text(self.screen, controls, (rect.centerx, rect.y + int(272 * scale)),
-                  11, (236, 232, 199), "midtop")
-        for i in range(4):
-            colour = (211, 207, 153) if i == self.tutorial_page else (81, 103, 69)
+        page_count = len(pages)
+        self.text(self.screen, "EINFÜHRUNG  ·  " + str(self.tutorial_page + 1) + " / " + str(page_count),
+                  (rect.x + int(42 * scale), rect.y + int(30 * scale)),
+                  11, (202, 216, 170), bold=True)
+        self.text(self.screen, title, (rect.centerx, rect.y + int(83 * scale)),
+                  25, (242, 239, 207), "midtop", True)
+        body_box = pygame.Rect(rect.x + int(70 * scale), rect.y + int(150 * scale),
+                               rect.w - int(140 * scale), int(128 * scale))
+        words = body.split()
+        body_font = self.font(max(15, int(17 * scale)), False)
+        lines = []
+        current = ""
+        for word in words:
+            candidate = (current + " " + word).strip()
+            if current and body_font.size(candidate)[0] > body_box.w:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            lines.append(current)
+        line_y = body_box.y
+        for line in lines[:4]:
+            image = body_font.render(line, True, (224, 229, 203))
+            self.screen.blit(image, image.get_rect(center=(rect.centerx, line_y + body_font.get_linesize() // 2)))
+            line_y += body_font.get_linesize() + 5
+
+        art_y = rect.y + int(315 * scale)
+        self.text(self.screen, tag, (rect.centerx, art_y),
+                  14, (193, 211, 151), "midtop", True)
+        key_labels = controls.split("  ·  ")
+        key_y = art_y + int(42 * scale)
+        for index, label in enumerate(key_labels[:3]):
+            key_rect = pygame.Rect(rect.centerx - int(280 * scale),
+                                   key_y + index * int(38 * scale),
+                                   int(560 * scale), int(30 * scale))
+            pygame.draw.rect(self.screen, (30, 51, 35), key_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (101, 132, 83), key_rect, 1, border_radius=6)
+            self.text(self.screen, label, (key_rect.centerx, key_rect.centery),
+                      12, (235, 235, 204), "center")
+        for i in range(page_count):
+            colour = (222, 215, 160) if i == self.tutorial_page else (77, 102, 69)
             pygame.draw.circle(self.screen, colour,
-                               (rect.centerx - int(24 * scale) + i * int(16 * scale),
-                                rect.y + int(345 * scale)), int(4 * scale))
-        next_rect = pygame.Rect(rect.right - int(220 * scale), rect.bottom - int(82 * scale),
+                               (rect.centerx - int((page_count - 1) * 9 * scale) + i * int(18 * scale),
+                                rect.bottom - int(100 * scale)), int(4 * scale))
+        next_rect = pygame.Rect(rect.right - int(220 * scale), rect.bottom - int(75 * scale),
                                 int(174 * scale), int(48 * scale))
-        skip_rect = pygame.Rect(rect.x + int(44 * scale), rect.bottom - int(82 * scale),
+        skip_rect = pygame.Rect(rect.x + int(44 * scale), rect.bottom - int(75 * scale),
                                 int(160 * scale), int(48 * scale))
-        self.draw_button("LOS GEHT'S" if self.tutorial_page == 3 else "WEITER",
+        self.draw_button("LOS GEHT'S" if self.tutorial_page == page_count - 1 else "WEITER",
                          next_rect, selected=True)
         self.draw_button("ÜBERSPRINGEN", skip_rect)
         self.tutorial_widgets = {"next": next_rect, "skip": skip_rect}
@@ -2197,6 +2458,8 @@ class Game:
                 self.draw_tutorial()
             elif self.state == "dialogue":
                 self.draw_dialogue()
+            elif self.state == "trial":
+                self.draw_trial()
             elif self.state == "inventory":
                 self.draw_status()
             elif self.state == "archive":
@@ -2348,7 +2611,7 @@ class Game:
             if not rect.collidepoint(position):
                 continue
             self.audio.play("button1")
-            if key == "skip" or self.tutorial_page >= 3:
+            if key == "skip" or self.tutorial_page >= 4:
                 self.tutorial_done = True
                 self.state = "playing"
                 self.save(quiet=True)
@@ -2380,7 +2643,11 @@ class Game:
             self.menu_vignette = None
             self.menu_background_cache.clear()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            if self.state == "intro":
+            if self.state == "trial":
+                self.click_trial(event.pos)
+            elif self.state == "map":
+                self.click_map(event.pos)
+            elif self.state == "intro":
                 self.audio.end_intro_theme()
                 self.state = "menu"
                 self.timer = 0.0
@@ -2430,6 +2697,18 @@ class Game:
                     self.dialogue = None
                     self.state = "playing"
                     self.keys.clear()
+            elif self.state == "trial":
+                rune_keys = {
+                    pygame.K_UP: 0, pygame.K_RIGHT: 1,
+                    pygame.K_DOWN: 2, pygame.K_LEFT: 3
+                }
+                if event.key == pygame.K_ESCAPE:
+                    self.state = "playing"
+                    self.trial_shrine = None
+                    self.keys.clear()
+                    self.notice("Resonanzprüfung abgebrochen.", 2.0)
+                elif event.key in rune_keys:
+                    self.answer_trial(rune_keys[event.key])
             elif self.state == "playing":
                 if event.key == pygame.K_ESCAPE:
                     self.state = "paused"
