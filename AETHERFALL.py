@@ -943,15 +943,26 @@ class Game:
             self.leaves.append([rng.randrange(60, 1040), rng.randrange(WORLD[1]),
                                 rng.random() * math.tau, rng.uniform(10.0, 24.0),
                                 rng.uniform(2.0, 4.5)])
+        # Distinct ground dressing across all three regions, seeded for repeatable layouts.
         self.ground_marks = []
         mark_rng = random.Random(4408)
-        for _ in range(250):
-            self.ground_marks.append({
-                "pos": (mark_rng.randrange(55, 1060), mark_rng.randrange(55, WORLD[1] - 55)),
-                "kind": mark_rng.choice(("flower", "fern", "mushroom")),
-                "variant": mark_rng.randrange(4),
-                "phase": mark_rng.random() * math.tau
-            })
+        mark_profiles = (
+            (120, ("flower", "fern", "mushroom", "leaf")),
+            (120, ("moss", "lichen", "fern", "fungus")),
+            (120, ("reed", "pebble", "waterflower", "grass"))
+        )
+        zone_bounds = ((55, 1050), (1110, 2110), (2170, 3145))
+        for zone, (count, kinds) in enumerate(mark_profiles):
+            left, right = zone_bounds[zone]
+            for _ in range(count):
+                self.ground_marks.append({
+                    "pos": (mark_rng.randrange(left, right),
+                            mark_rng.randrange(55, WORLD[1] - 55)),
+                    "kind": mark_rng.choice(kinds),
+                    "zone": zone,
+                    "variant": mark_rng.randrange(4),
+                    "phase": mark_rng.random() * math.tau
+                })
     def notice(self, message, duration=3.0):
         self.banner = message
         self.banner_t = duration
@@ -1300,6 +1311,10 @@ class Game:
         target_y = clamp(self.player["y"] - self.screen.get_height() / 2,
                          0, max(0, WORLD[1] - self.screen.get_height()))
         camera_smooth = min(1.0, dt * 7.8)
+        look_x = clamp(self.player.get("vx", 0.0) * .24, -82, 82)
+        look_y = clamp(self.player.get("vy", 0.0) * .18, -58, 58)
+        target_x = clamp(target_x + look_x, 0, max(0, WORLD[0] - self.screen.get_width()))
+        target_y = clamp(target_y + look_y, 0, max(0, WORLD[1] - self.screen.get_height()))
         self.camera[0] += (target_x - self.camera[0]) * camera_smooth
         self.camera[1] += (target_y - self.camera[1]) * camera_smooth
 
@@ -1646,11 +1661,42 @@ class Game:
                                      (int(sx + side * (7 + sway)), sy - 7), 2)
                     pygame.draw.ellipse(surface, (91, 139, 73),
                                         (int(sx + side * (4 + sway)) - 4, sy - 7, 7, 3))
-            else:
+            elif mark["kind"] == "mushroom" or mark["kind"] == "fungus":
                 cap = (153, 111, 91) if mark["variant"] % 2 else (188, 157, 117)
                 pygame.draw.line(surface, (207, 195, 164), (sx, sy + 4), (sx, sy - 2), 2)
                 pygame.draw.ellipse(surface, cap, (sx - 5, sy - 6, 10, 6))
                 pygame.draw.ellipse(surface, (230, 212, 174), (sx - 2, sy - 5, 3, 2))
+            elif mark["kind"] == "leaf":
+                leaf_colour = ((143, 126, 67), (165, 142, 73), (100, 123, 66))[mark["variant"] % 3]
+                pygame.draw.ellipse(surface, leaf_colour, (sx - 5, sy - 2, 10, 4))
+                pygame.draw.line(surface, (193, 169, 99), (sx - 4, sy), (sx + 4, sy), 1)
+            elif mark["kind"] == "moss":
+                pygame.draw.ellipse(surface, (55, 94, 58), (sx - 7, sy - 2, 14, 6))
+                pygame.draw.ellipse(surface, (103, 137, 79), (sx - 4, sy - 3, 8, 4))
+            elif mark["kind"] == "lichen":
+                pygame.draw.circle(surface, (143, 155, 110), (sx, sy), 3)
+                pygame.draw.circle(surface, (177, 174, 124), (sx + 3, sy - 1), 2)
+            elif mark["kind"] == "reed":
+                for offset, height in ((-4, 9), (0, 15), (4, 11)):
+                    sway = math.sin(self.elapsed * .65 + mark["phase"] + offset) * 3
+                    pygame.draw.line(surface, (68, 119, 88), (sx + offset, sy + 5),
+                                     (int(sx + offset + sway), sy - height), 2)
+            elif mark["kind"] == "pebble":
+                points = [(sx - 5, sy + 2), (sx - 3, sy - 3), (sx + 2, sy - 4),
+                          (sx + 6, sy), (sx + 4, sy + 3)]
+                pygame.draw.polygon(surface, (82, 112, 101), points)
+                pygame.draw.line(surface, (144, 164, 142), (sx - 2, sy - 2), (sx + 2, sy - 3), 1)
+            elif mark["kind"] == "waterflower":
+                for petal_index in range(5):
+                    angle = petal_index * math.tau / 5
+                    px = sx + int(math.cos(angle) * 4)
+                    py = sy + int(math.sin(angle) * 3)
+                    pygame.draw.circle(surface, (187, 207, 190), (px, py), 2)
+                pygame.draw.circle(surface, (220, 207, 145), (sx, sy), 2)
+            else:
+                sway = math.sin(self.elapsed * .8 + mark["phase"]) * 2
+                pygame.draw.line(surface, (105, 139, 103), (sx, sy + 3),
+                                 (int(sx + sway), sy - 3), 1)
     def draw_obstacle(self,item):
         rect=item["rect"];cx,cy=self.camera
         x=int(rect.centerx-cx);ground=int(rect.bottom-cy+item["size"]*.22)
@@ -2070,18 +2116,39 @@ class Game:
                                  (sx - int(size * .6), sy), (sx + int(size * .6), sy), 1)
 
     def draw_canopy_light(self):
-        # Soft moving sun shafts make the canopy feel open without washing out the HUD.
-        if self.player["x"] >= 1080:
-            return
+        # Each region has its own restrained atmosphere pass.
         w, h = self.screen.get_size()
-        light = rgba_surface((w, h))
-        for index in range(5):
-            travel = (self.elapsed * (9 + index * 2) + index * w * .23) % (w + 260) - 130
-            top = int(-h * .08 + index * h * .045)
-            points = [(int(travel), top), (int(travel + 70), top),
-                      (int(travel + 230), h), (int(travel + 125), h)]
-            pygame.draw.polygon(light, (214, 226, 166, 10 + index % 3 * 3), points)
-        self.screen.blit(light, (0, 0))
+        zone = 0 if self.player["x"] < 1080 else 1 if self.player["x"] < 2140 else 2
+        if zone == 0:
+            light = rgba_surface((w, h))
+            for index in range(5):
+                travel = (self.elapsed * (9 + index * 2) + index * w * .23) % (w + 260) - 130
+                top = int(-h * .08 + index * h * .045)
+                points = [(int(travel), top), (int(travel + 70), top),
+                          (int(travel + 230), h), (int(travel + 125), h)]
+                pygame.draw.polygon(light, (214, 226, 166, 10 + index % 3 * 3), points)
+            self.screen.blit(light, (0, 0))
+        elif zone == 1:
+            # Fine dust and spores float in the broken light of the old ruins.
+            dust = rgba_surface((w, h))
+            for index in range(42):
+                x = int((index * 137 + self.elapsed * (5 + index % 4) * 4) % (w + 40)) - 20
+                y = int((index * 83 + math.sin(self.elapsed * .7 + index) * 19) % h)
+                alpha = 35 + int(30 * (0.5 + 0.5 * math.sin(self.elapsed + index)))
+                pygame.draw.circle(dust, (194, 195, 145, alpha), (x, y), 1 + index % 2)
+            self.screen.blit(dust, (0, 0))
+        else:
+            # Long, translucent fog banks drift above the Nebelsee shoreline.
+            fog = rgba_surface((w, h))
+            drift = self.elapsed * 8.0
+            for index in range(5):
+                band_y = int(h * (.26 + index * .145) + math.sin(self.elapsed * .22 + index) * 13)
+                band_x = int((drift * (1 if index % 2 else -0.65) + index * w * .29) % (w + 340)) - 170
+                pygame.draw.ellipse(fog, (183, 210, 192, 12 + index % 3 * 3),
+                                    (band_x - 120, band_y - 22, 400, 68))
+                pygame.draw.ellipse(fog, (201, 218, 198, 8),
+                                    (band_x + 45, band_y - 8, 340, 42))
+            self.screen.blit(fog, (0, 0))
 
     def draw_lighting(self):
         w, h = self.screen.get_size()
