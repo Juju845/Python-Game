@@ -312,6 +312,7 @@ class Game:
         self.menu_background_cache = {}
         self.menu_button_rects = {}
         self.settings_widgets = {}
+        self.settings_return_state = "menu"
         self.pause_widgets = {}
         self.tutorial_widgets = {}
         self.slider_drag = None
@@ -363,21 +364,9 @@ class Game:
         self.screen.blit(layer, (x, y))
 
     def make_glows(self):
-        palette = {
-            "cyan": (74, 213, 255), "mint": (75, 235, 173),
-            "gold": (255, 176, 79), "pink": (188, 112, 255),
-            "blue": (70, 127, 255)
-        }
-        for name, colour in palette.items():
-            side = 256
-            glow = rgba_surface((side, side))
-            centre = side // 2
-            for radius in range(centre, 0, -3):
-                t = 1.0 - radius / centre
-                alpha = int(1 + 29 * t * t)
-                pygame.draw.circle(glow, (*colour, alpha), (centre, centre), radius)
-            self.glows[name] = glow
-
+        # Persistent radial light textures were removed with the old scanner UI.
+        self.glows = {}
+        self.glow_cache = {}
     def glow(self, point, name="cyan", scale=1.0):
         # Large additive glow discs caused the visual clutter in the previous build.
         # The new art direction uses small, hand-drawn highlights instead.
@@ -1538,65 +1527,8 @@ class Game:
         ]
         self.draw_lines("INVENTAR", lines, "Dein Rucksack und dein Fortschritt.")
     def draw(self):
-        if self.state == "intro":
-            self.draw_intro()
-        elif self.state in ("menu", "settings", "controls", "credits"):
-            self.menu()
-            if self.state == "settings":
-                self.draw_lines("EINSTELLUNGEN", [
-                    "MUSIK & SOUNDS  " + ("AN" if not self.audio.muted else "AUS") + "  (M)",
-                    "LAUTSTÄRKE  " + str(int(self.audio.volume * 100)) + "%  (PFEILTASTEN)",
-                    "TUTORIAL  " + ("AN" if self.tutorial else "AUS") + "  (T)",
-                    "VOLLBILD  " + ("AN" if self.fullscreen else "AUS") + "  (F11)",
-                    "Die Einstellungen werden automatisch gespeichert.",
-                ])
-            elif self.state == "controls":
-                self.draw_lines("STEUERUNG", [
-                    "WASD / PFEILTASTEN  •  BEWEGEN",
-                    "SHIFT  •  SPRINTEN",
-                    "E  •  INTERAGIEREN",
-                    "Q  •  PULSSCANNER",
-                    "TAB  •  EXPEDITIONSLOG",
-                    "M  •  WELTKARTE",
-                    "J  •  ERINNERUNGSARCHIV",
-                    "F5  •  SPEICHERN",
-                    "ESC  •  PAUSE",
-                    "F11  •  VOLLBILD UMSCHALTEN",
-                ])
-            elif self.state == "credits":
-                self.draw_lines("CREDITS", [
-                    "KONZEPT, CODE UND PROZEDURALE GRAFIK: NORTHSTAR INTERACTIVE",
-                    "MUSIK UND SOUNDS: SIEHE AUDIO_CREDITS.MD",
-                    "ENGINE: PYTHON + PYGAME-CE",
-                    "DANKE, DASS DU AETHERFALL ERKUNDEST.",
-                ])
-        else:
-            self.draw_world()
-            self.draw_hud()
-            if self.state == "paused":
-                self.draw_lines("PAUSE", [
-                    "Deine Expedition ist angehalten.",
-                    "ENTER  •  WEITER",
-                    "F5  •  SPIELSTAND SICHERN",
-                    "H  •  HAUPTMENÜ",
-                ])
-            elif self.state == "memory":
-                self.draw_memory_view()
-            elif self.state == "inventory":
-                self.draw_status()
-            elif self.state == "archive":
-                self.draw_archive()
-            elif self.state == "map":
-                self.draw_map()
-            elif self.state == "victory":
-                self.draw_lines("DAS SIGNAL LEBT", [
-                    "Du hast alle sechs Signalanker reaktiviert.",
-                    "Erinnerungen geborgen: " + str(len(self.collected)) + " / 8",
-                    "Die Welt beginnt sich zu erinnern.",
-                    "Danke, dass du AETHERFALL gespielt hast.",
-                    "ENTER  •  NEUE EXPEDITION",
-                ], "DIE EXPEDITION IST ABGESCHLOSSEN")
-
+        # Compatibility entry point; all screens use the new renderer.
+        self.render()
     def draw_slider(self, label, key, value, x, y, width):
         self.text(self.screen, label, (x, y - int(25 * self.ui_scale)),
                   11, (230, 229, 196), bold=True)
