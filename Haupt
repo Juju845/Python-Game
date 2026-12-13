@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AETHERFALL: THE LAST SIGNAL   -   Version 2.3 (Audio Assets & Windowed Mode)
+AETHERFALL: THE LAST SIGNAL   -   Version 2.0 (Grafik- und Design-Ueberarbeitung)
 Ein Panda3D-Erkundungsspiel in einer einzigen Datei.
 Studio: Northstar Interactive
 
@@ -8,28 +8,27 @@ Start: einfach in Thonny mit dem Interpreter ausfuehren, in dem Panda3D installi
 Steuerung: WASD, Maus, SHIFT (Sprint), LEERTASTE (Springen), E (Interagieren),
            Q (Scanner), ESC (Pause), F5 (Speichern), F3 (FPS-Anzeige)
 
-Alle Grafiken und Klaenge (Musik, Intro-Signal, Scanner, Relais, Splitter,
-Sprung, Tor, UI) werden prozedural im Code erzeugt - keine externen Dateien noetig.
+Alle Grafiken (Himmel, Planet, Terrain, Kristalle, Lichteffekte, Texturen) werden
+prozedural im Code erzeugt - es werden keine externen Dateien benoetigt.
 """
 
 import os
-import io
+import sys
+import time
+import wave
+import array
+import threading
 import math
 import json
-import wave
 import random
-import struct
-import tempfile
 import traceback
-import urllib.request
-import zipfile
 
 from panda3d.core import (
     loadPrcFileData, Vec3, Vec4, Point3, ClockObject,
     AmbientLight, DirectionalLight, Fog,
     Geom, GeomNode, GeomTriangles, GeomPoints,
     GeomVertexData, GeomVertexFormat, GeomVertexWriter,
-    TextNode, WindowProperties, TransparencyAttrib, ColorBlendAttrib,
+    TextNode, WindowProperties, Filename, TransparencyAttrib, ColorBlendAttrib,
     CardMaker, PNMImage, Texture, AntialiasAttrib, SamplerState,
     TexGenAttrib, TextureStage, NodePath,
 )
@@ -44,7 +43,6 @@ loadPrcFileData("", "sync-video true")
 loadPrcFileData("", "show-frame-rate-meter false")
 loadPrcFileData("", "framebuffer-multisample 1")
 loadPrcFileData("", "multisamples 4")
-loadPrcFileData("", "audio-library-name p3openal_audio")
 loadPrcFileData("", "notify-level warning")
 
 
@@ -104,212 +102,6 @@ FOG_COLOR = (0.045, 0.095, 0.14)
 
 # Zeichen-Reihenfolge der Himmelsebenen (alles in einem "background"-Bin)
 S_DOME, S_STARS, S_NEBULA, S_AURORA, S_HALO, S_PLANET, S_RING, S_FX = range(8)
-
-
-# =============================================================================
-#  Prozedurale Audio-Synthese (WAV im Speicher -> Temp-Datei)
-# =============================================================================
-SAMPLE_RATE = 22050
-
-
-def _samples_to_wav_bytes(samples):
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(SAMPLE_RATE)
-        frames = bytearray()
-        for s in samples:
-            val = int(clamp(s, -1.0, 1.0) * 32767.0)
-            frames.extend(struct.pack("<h", val))
-        wf.writeframes(bytes(frames))
-    return buf.getvalue()
-
-
-def _synth_intro_music():
-    """Ruhiger, cineastischer 30-Sekunden-Soundtrack fuer das Story-Intro."""
-    dur = 30.0
-    n = int(SAMPLE_RATE * dur)
-    out = [0.0] * n
-    chords = [
-        (0.0, 8.0, (55.00, 82.41, 110.00, 164.81)),
-        (7.0, 8.0, (65.41, 98.00, 130.81, 196.00)),
-        (14.0, 8.5, (73.42, 110.00, 146.83, 220.00)),
-        (21.0, 9.0, (49.00, 73.42, 98.00, 146.83)),
-    ]
-    for start, length, freqs in chords:
-        i0, i1 = int(start * SAMPLE_RATE), min(n, int((start + length) * SAMPLE_RATE))
-        for idx, freq in enumerate(freqs):
-            step = 2.0 * math.pi * freq / SAMPLE_RATE
-            for i in range(i0, i1):
-                local_t, absolute_t = (i - i0) / float(SAMPLE_RATE), i / float(SAMPLE_RATE)
-                env = ramp(local_t, 0.0, 1.6) * (1.0 - ramp(local_t, length - 1.8, length))
-                breathe = 0.88 + 0.12 * math.sin(2.0 * math.pi * absolute_t / 8.0)
-                phase = step * (i - i0) + 0.12 * math.sin(2.0 * math.pi * absolute_t * 0.07 + idx)
-                tone = math.sin(phase) + 0.22 * math.sin(phase * 2.0 + 0.35) + 0.055 * math.sin(phase * 3.0 + 0.8)
-                out[i] += tone * (0.075 / (1.0 + idx * 0.48)) * env * breathe
-    for start, f0, f1, amp in ((3.4,185,330,.105),(10.4,220,392,.095),(17.1,164,294,.105),(23.0,196,370,.12)):
-        i0, count, phase = int(start * SAMPLE_RATE), int(1.9 * SAMPLE_RATE), 0.0
-        for j in range(count):
-            i = i0 + j
-            if i >= n: break
-            u = j / float(count)
-            phase += 2.0 * math.pi * lerp(f0, f1, ease_out(u)) / SAMPLE_RATE
-            out[i] += (math.sin(phase) + .22 * math.sin(phase * 1.5)) * amp * math.exp(-2.2*u) * ramp(u,0,.07)
-    for i in range(int(16*SAMPLE_RATE), min(n,int(27.5*SAMPLE_RATE))):
-        t=i/float(SAMPLE_RATE)
-        out[i] += math.sin(2*math.pi*(43+5*math.sin(2*math.pi*t*.11))*t)*.065*ramp(t,16,20)*(1-ramp(t,25.5,27.5))
-    fade=int(2*SAMPLE_RATE)
-    for k in range(fade):
-        idx=n-1-k
-        if idx>=0: out[idx] *= k/float(fade)
-    return _samples_to_wav_bytes(out)
-
-
-def _synth_ambient_music():
-    """Ruhiger, endlos loope-barer Weltraum-/Planeten-Hintergrundklang (8.0s)."""
-    dur = 8.0
-    n = int(SAMPLE_RATE * dur)
-    out = [0.0] * n
-    base_freqs = (73.42, 110.00, 146.83, 220.00)
-    for i in range(n):
-        t = i / float(SAMPLE_RATE)
-        w = 2.0 * math.pi * t / dur
-        # Exakt periodische Modulation fuer nahtlosen Loop
-        lfo = 0.5 + 0.5 * math.sin(w)
-        val = 0.0
-        for idx, f in enumerate(base_freqs):
-            ph = 2.0 * math.pi * f * t + 0.3 * math.sin(w * (idx + 1))
-            val += math.sin(ph) * (0.13 / (idx * 0.5 + 1.0)) * (0.7 + 0.3 * lfo)
-        out[i] = val
-    return _samples_to_wav_bytes(out)
-
-
-def _synth_sfx(kind):
-    rng = random.Random(hash(kind) & 0xFFFFFFFF)
-    if kind == "intro_pulse":
-        n = int(SAMPLE_RATE * 0.75)
-        out = []
-        ph = 0.0
-        for i in range(n):
-            u = i / float(n)
-            freq = lerp(520.0, 1040.0, ease_out(u))
-            ph += 2.0 * math.pi * freq / SAMPLE_RATE
-            env = ramp(u, 0.0, 0.05) * ((1.0 - u) ** 1.6)
-            out.append(math.sin(ph) * 0.35 * env)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "intro_signal":
-        n=int(SAMPLE_RATE*1.25); out=[]; phase=0.0
-        for i in range(n):
-            u=i/float(n); phase += 2*math.pi*lerp(190,310,ease_out(u))/SAMPLE_RATE
-            out.append((math.sin(phase)+.18*math.sin(phase*1.5))*.25*math.exp(-3*u)*ramp(u,0,.04))
-        return _samples_to_wav_bytes(out)
-    if kind == "intro_whoosh":
-        n=int(SAMPLE_RATE); out=[]
-        for i in range(n):
-            u=i/float(n); noise=rng.uniform(-1,1); env=math.sin(math.pi*u)**2
-            tone=math.sin(2*math.pi*(75+95*u)*u)
-            out.append((.55*noise+.45*tone)*.16*env)
-        return _samples_to_wav_bytes(out)
-    if kind == "intro_impact":
-        n=int(SAMPLE_RATE*1.4); out=[]
-        for i in range(n):
-            t=i/float(SAMPLE_RATE); env=math.exp(-3.2*t)
-            low=math.sin(2*math.pi*(48+18*t)*t)
-            shimmer=math.sin(2*math.pi*220*t)*math.exp(-7*t)
-            out.append((.72*low+.18*shimmer)*.42*env)
-        return _samples_to_wav_bytes(out)
-    if kind == "scan":
-        n = int(SAMPLE_RATE * 1.1)
-        out = []
-        ph1 = ph2 = 0.0
-        for i in range(n):
-            u = i / float(n)
-            f1 = lerp(240.0, 980.0, ease_out(u))
-            f2 = lerp(480.0, 1480.0, ease_out(u))
-            ph1 += 2.0 * math.pi * f1 / SAMPLE_RATE
-            ph2 += 2.0 * math.pi * f2 / SAMPLE_RATE
-            env = ramp(u, 0.0, 0.05) * (1.0 - ramp(u, 0.55, 1.0))
-            out.append((0.65 * math.sin(ph1) + 0.35 * math.sin(ph2)) * 0.38 * env)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "relay":
-        n = int(SAMPLE_RATE * 0.95)
-        out = []
-        notes = (330.0, 440.0, 659.25)
-        for i in range(n):
-            t = i / float(SAMPLE_RATE)
-            val = 0.0
-            for idx, f in enumerate(notes):
-                dt_n = max(0.0, t - idx * 0.14)
-                if dt_n > 0:
-                    val += math.sin(2.0 * math.pi * f * dt_n) * math.exp(-4.0 * dt_n) * 0.25
-            out.append(val)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "shard":
-        n = int(SAMPLE_RATE * 0.7)
-        out = []
-        notes = (587.33, 880.0, 1174.66)
-        for i in range(n):
-            t = i / float(SAMPLE_RATE)
-            val = 0.0
-            for idx, f in enumerate(notes):
-                dt_n = max(0.0, t - idx * 0.09)
-                if dt_n > 0:
-                    val += math.sin(2.0 * math.pi * f * dt_n) * math.exp(-5.5 * dt_n) * 0.24
-            out.append(val)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "portal_open":
-        n = int(SAMPLE_RATE * 1.4)
-        out = []
-        ph = 0.0
-        for i in range(n):
-            u = i / float(n)
-            freq = lerp(180.0, 720.0, smoothstep(u))
-            ph += 2.0 * math.pi * freq / SAMPLE_RATE
-            env = ramp(u, 0.0, 0.15) * (1.0 - ramp(u, 0.7, 1.0))
-            out.append((math.sin(ph) * 0.7 + 0.3 * math.sin(ph * 1.5)) * 0.36 * env)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "locked":
-        n = int(SAMPLE_RATE * 0.25)
-        out = []
-        for i in range(n):
-            u = i / float(n)
-            freq = 165.0 if u < 0.5 else 130.0
-            env = (1.0 - u) ** 1.4
-            out.append(math.sin(2.0 * math.pi * freq * (i / float(SAMPLE_RATE))) * 0.3 * env)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "jump":
-        n = int(SAMPLE_RATE * 0.22)
-        out = []
-        ph = 0.0
-        for i in range(n):
-            u = i / float(n)
-            ph += 2.0 * math.pi * lerp(150.0, 340.0, u) / SAMPLE_RATE
-            out.append(math.sin(ph) * 0.22 * (1.0 - u) ** 1.8)
-        return _samples_to_wav_bytes(out)
-
-    if kind == "save":
-        n = int(SAMPLE_RATE * 0.32)
-        out = []
-        for i in range(n):
-            t = i / float(SAMPLE_RATE)
-            f = 523.25 if t < 0.14 else 783.99
-            env = math.exp(-9.0 * (t % 0.14))
-            out.append(math.sin(2.0 * math.pi * f * t) * 0.24 * env)
-        return _samples_to_wav_bytes(out)
-
-    # Fallback: kurzes Klick-Signal
-    n = int(SAMPLE_RATE * 0.12)
-    return _samples_to_wav_bytes([
-        math.sin(2.0 * math.pi * 440.0 * (i / float(SAMPLE_RATE))) * 0.15 * (1.0 - i / float(n)) * rng.uniform(0.95, 1.05)
-        for i in range(n)
-    ])
 
 
 # =============================================================================
@@ -733,6 +525,179 @@ def make_card(parent, tex, color=(1, 1, 1, 1), frame=(-1, 1, -1, 1), additive=Tr
 
 
 # =============================================================================
+#  Prozedurale Audio-Erzeugung (Intro-Klang und Hintergrundmusik)
+#  Die WAV-Dateien werden beim ersten Start erzeugt und in ~/.aetherfall_audio
+#  zwischengespeichert. Es werden keine externen Audiodateien benoetigt.
+# =============================================================================
+def write_wav(path, buf, sr, peak=0.8):
+    m = max(1e-9, max(abs(x) for x in buf))
+    g = peak / m
+    data = array.array("h", (int(clamp(x * g, -1.0, 1.0) * 32767) for x in buf))
+    if sys.byteorder == "big":
+        data.byteswap()
+    tmp = path + ".tmp"
+    w = wave.open(tmp, "wb")
+    try:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(data.tobytes())
+    finally:
+        w.close()
+    os.replace(tmp, path)
+
+
+def synth_intro(path, length=11.8, sr=16000):
+    """Kinoartiger Intro-Klang: Drohnen, Glockenton, Windstoss, Titel-Schlag, Signal-Pings."""
+    n = int(sr * length)
+    buf = [0.0] * n
+    rng = random.Random(5)
+    tw = 2.0 * math.pi / sr
+
+    def bell(t0, f, amp, tau):
+        start = int(t0 * sr)
+        for i in range(min(int(tau * 4 * sr), n - start)):
+            t = i / float(sr)
+            env = math.exp(-t / tau) * min(1.0, t / 0.004)
+            ph = tw * f * i
+            buf[start + i] += amp * env * (math.sin(ph)
+                                           + 0.45 * math.sin(ph * 2.0) * math.exp(-t / 0.6)
+                                           + 0.25 * math.sin(ph * 3.01) * math.exp(-t / 0.3))
+
+    def pad(t0, t1, f, amp, attack):
+        s, e = int(t0 * sr), min(n, int(t1 * sr))
+        for i in range(s, e):
+            env = smoothstep((i - s) / float(sr) / attack)
+            ph = tw * f * i
+            buf[i] += amp * env * (math.sin(ph) + 0.5 * math.sin(ph * 2.003) + 0.3 * math.sin(ph * 0.5))
+
+    # Dunkle Drohne, die bis zum Titel anschwillt
+    pad(0.0, 6.8, 55.0, 0.30, 4.5)
+    pad(0.0, 6.8, 82.4, 0.12, 5.0)
+    # Logo-Glocke und Funkeln
+    bell(0.55, 1318.5, 0.35, 1.8)
+    bell(0.55, 1975.5, 0.18, 1.4)
+    bell(1.30, 2637.0, 0.10, 1.0)
+    # Windstoss beim Aufblenden des Weltraums
+    lp = 0.0
+    s, e = int(4.2 * sr), int(6.6 * sr)
+    for i in range(s, e):
+        t = (i - s) / float(e - s)
+        env = math.sin(math.pi * t) ** 1.6
+        lp += (0.02 + 0.5 * t * t) * (rng.uniform(-1, 1) - lp)
+        buf[i] += 0.5 * env * lp
+    # Tiefer Schlag beim Titel
+    s = int(6.35 * sr)
+    ph = 0.0
+    for i in range(s, min(n, s + int(4.0 * sr))):
+        t = (i - s) / float(sr)
+        ph += tw * (41.0 + 55.0 * math.exp(-t / 0.18))
+        buf[i] += 0.85 * math.exp(-t / 1.5) * math.sin(ph) + 0.3 * math.exp(-t / 0.08) * rng.uniform(-1, 1)
+    # Akkord (A-Moll) unter dem Titel
+    for f, a, att in ((110.0, 0.13, 1.2), (164.81, 0.10, 1.4), (220.0, 0.09, 1.6),
+                      (261.63, 0.08, 1.8), (329.63, 0.06, 2.0)):
+        pad(6.2, length, f, a, att)
+    # Signal-Pings
+    bell(7.7, 1318.5, 0.28, 2.0)
+    bell(9.4, 880.0, 0.25, 2.2)
+    # sanftes Ausklingen am Ende
+    fade = int(1.5 * sr)
+    for i in range(fade):
+        buf[n - 1 - i] *= i / float(fade)
+    write_wav(path, buf, sr, 0.85)
+
+
+def synth_music(path, length=24, sr=16000):
+    """Ruhige, nahtlos wiederholbare Ambient-Musik (Am - F - C - G) mit Signal-Pings."""
+    N = sr * length
+    table = array.array("f", (math.sin(2.0 * math.pi * i / N) for i in range(N)))
+    out = [0.0] * N
+    chords = [((110.0, 164.81, 220.0, 261.63, 329.63), 55.0),
+              ((87.31, 130.81, 174.61, 220.0, 261.63), 43.65),
+              ((130.81, 196.0, 261.63, 329.63, 392.0), 65.41),
+              ((98.0, 146.83, 196.0, 246.94, 293.66), 49.0)]
+    seg = N // 4
+    win = N // 2
+    for ci, (notes, root) in enumerate(chords):
+        start = ci * seg - seg // 2
+        voices = []
+        for j, f in enumerate(notes):
+            k = int(round(f * length))
+            voices.append((k, 0.12))
+            voices.append((k + 5 + j, 0.08))  # leichte Verstimmung -> langsames Schweben
+        voices.append((int(round(root * length)), 0.22))
+        for i in range(win):
+            h = 0.5 - 0.5 * math.cos(2.0 * math.pi * i / win)
+            if h < 1e-4:
+                continue
+            pos = (start + i) % N
+            s = 0.0
+            for k, a in voices:
+                s += a * table[(k * pos) % N]
+            out[pos] += h * s
+    # Signal-Ping-Motiv mit Echo, ein Ton pro Akkord
+    for t0, f in ((2.5, 659.26), (8.5, 880.0), (14.5, 783.99), (20.5, 987.77)):
+        s0 = int(t0 * sr)
+        for i in range(int(4.0 * sr)):
+            t = i / float(sr)
+            v = math.sin(2.0 * math.pi * f * t) * math.exp(-t / 1.4) * min(1.0, t / 0.01)
+            for delay, amp in ((0, 0.20), (int(0.45 * sr), 0.09), (int(0.90 * sr), 0.04)):
+                out[(s0 + delay + i) % N] += amp * v
+    write_wav(path, out, sr, 0.7)
+
+
+class PygameAudio(object):
+    """Tonausgabe ueber pygame.mixer (unabhaengig von Panda3D/OpenAL).
+    Es wird nur das Mixer-Modul gestartet, nicht pygame.init(), damit es dem
+    Panda3D-Fenster nicht in die Quere kommt."""
+
+    def __init__(self):
+        os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+        import pygame
+        self.pygame = pygame
+        pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=1024)
+        self.intro = None
+        self.intro_length = 0.0
+        self.intro_t0 = None
+        self.music = None
+
+    def describe(self):
+        return "pygame %s, Mixer=%s" % (self.pygame.version.ver, self.pygame.mixer.get_init())
+
+    def load_intro(self, path):
+        self.intro = self.pygame.mixer.Sound(path)
+        self.intro_length = self.intro.get_length()
+
+    def intro_play(self, volume):
+        if self.intro:
+            self.intro.set_volume(volume)
+            self.intro.play()
+            self.intro_t0 = time.time()
+
+    def intro_time(self):
+        if self.intro_t0 is None:
+            return 0.0
+        return min(self.intro_length, time.time() - self.intro_t0)
+
+    def intro_volume(self, volume):
+        if self.intro:
+            self.intro.set_volume(clamp(volume))
+
+    def intro_stop(self):
+        if self.intro:
+            self.intro.stop()
+
+    def music_start(self, path):
+        self.music = self.pygame.mixer.Sound(path)
+        self.music.set_volume(0.0)
+        self.music.play(loops=-1)  # nahtlose Endlosschleife
+
+    def music_volume(self, volume):
+        if self.music:
+            self.music.set_volume(clamp(volume))
+
+
+# =============================================================================
 #  Das Spiel
 # =============================================================================
 class AetherfallGame(ShowBase):
@@ -749,9 +714,21 @@ class AetherfallGame(ShowBase):
     RELAY_POINTS = [(-70, -35), (62, -25), (5, 80)]
     SHARD_POINTS = [(-30, 20), (43, 42), (-78, 65), (90, 74)]
     PORTAL_POINT = (0, 145)
-    INTRO_LEN = 30.0
+    INTRO_LEN = 11.8
+    AUDIO_DIR = os.path.join(os.path.expanduser("~"), ".aetherfall_audio")
+    AUDIO_VERSION = "v1"
 
     def __init__(self):
+        # Ton: bevorzugt pygame.mixer. Dann wird Panda3Ds eigenes Audio abgeschaltet,
+        # damit nicht zwei Audiosysteme um dasselbe Geraet konkurrieren.
+        self.pg = None
+        self.pg_error = None
+        try:
+            self.pg = PygameAudio()
+        except Exception as error:
+            self.pg_error = error
+        if self.pg:
+            loadPrcFileData("", "audio-library-name null")
         super().__init__()
         self.disableMouse()
         self.gclock = ClockObject.getGlobalClock()
@@ -764,18 +741,8 @@ class AetherfallGame(ShowBase):
         self.base_fov = 82.0
         self.bloom_enabled = True
         self.show_fps = False
-        self.music_volume = 0.70
-        self.sfx_volume = 0.80
+        self.master_volume = 0.6
         self.load_settings()
-
-        # Audio initialisieren
-        self._audio_tmpdir = tempfile.TemporaryDirectory(prefix="aetherfall_audio_")
-        self.music_intro = None
-        self.music_menu = None
-        self.music_ambient = None
-        self.active_music = None
-        self.sfx = {}
-        self.setup_audio()
 
         # Zustand
         self.mode = "intro"
@@ -807,6 +774,7 @@ class AetherfallGame(ShowBase):
 
         self.reset_world_state()
 
+        self.setup_audio()
         self.build_overlays()
         self.build_space_scene()
         self.apply_fov()
@@ -814,203 +782,6 @@ class AetherfallGame(ShowBase):
         self.apply_bloom()
         self.create_intro()
         self.taskMgr.add(self.main_update, "aetherfall-main")
-
-    # -------------------------------------------------------------------- Audio
-    def _write_wav(self, filename, wav_bytes):
-        path = os.path.join(self._audio_tmpdir.name, filename)
-        with open(path, "wb") as fh:
-            fh.write(wav_bytes)
-        return path
-
-    def _load_sound(self, path, is_music=False, loop=False):
-        try:
-            snd = self.loader.loadMusic(path) if is_music else self.loader.loadSfx(path)
-            if snd is not None:
-                snd.setLoop(loop)
-            return snd
-        except Exception as err:
-            print("Audio konnte nicht geladen werden (%s):" % path, err)
-            return None
-
-    def setup_audio(self):
-        """Laedt echte CC0-Musik und UI-Sounds aus dem OpenGameArt Dark Sci-Fi Pack."""
-        self.audio_asset_dir = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "assets", "audio"
-        )
-        music_dir = os.path.join(self.audio_asset_dir, "music")
-        sfx_dir = os.path.join(self.audio_asset_dir, "sfx")
-        os.makedirs(music_dir, exist_ok=True)
-        os.makedirs(sfx_dir, exist_ok=True)
-
-        # CC0 1.0: SRG774, OpenGameArt.org / Dark Sci-Fi Audio Pack.
-        # Die Dateien werden beim ersten Start einmalig geladen und lokal gecacht.
-        assets = {
-            "sector.mp3": "https://opengameart.org/sites/default/files/sector_0.mp3",
-            "title.mp3": "https://opengameart.org/sites/default/files/title_6.mp3",
-            "transmission.mp3": "https://opengameart.org/sites/default/files/transmission_1.mp3",
-            "airy.mp3": "https://opengameart.org/sites/default/files/airy_0.mp3",
-            "pulse.mp3": "https://opengameart.org/sites/default/files/pulse_0.mp3",
-            "urgent.mp3": "https://opengameart.org/sites/default/files/urgent_0.mp3",
-            "hover.mp3": "https://opengameart.org/sites/default/files/hover_0.mp3",
-            "victory.mp3": "https://opengameart.org/sites/default/files/victory_4.mp3",
-            "kenney_sci_fi_sounds.zip": "https://opengameart.org/sites/default/files/sci-fi_sounds.zip",
-        }
-        for filename, url in assets.items():
-            folder = sfx_dir if filename in ("hover.mp3", "victory.mp3", "kenney_sci_fi_sounds.zip") else music_dir
-            path = os.path.join(folder, filename)
-            if not os.path.isfile(path):
-                try:
-                    request = urllib.request.Request(
-                        url, headers={"User-Agent": "AETHERFALL-Game/2.3"}
-                    )
-                    with urllib.request.urlopen(request, timeout=12) as response:
-                        data = response.read()
-                    if len(data) > 4096:
-                        with open(path, "wb") as audio_file:
-                            audio_file.write(data)
-                except Exception as error:
-                    print("Audio-Download uebersprungen (%s): %s" % (filename, error))
-
-        # Das Kenney-Sci-Fi-Paket enthaelt 70 echte OGG-Effekte (CC0).
-        # ZIP-Pfade werden auf das Audio-Verzeichnis begrenzt.
-        sfx_archive = os.path.join(sfx_dir, "kenney_sci_fi_sounds.zip")
-        if os.path.isfile(sfx_archive):
-            try:
-                with zipfile.ZipFile(sfx_archive, "r") as archive:
-                    for member in archive.infolist():
-                        if not member.filename.lower().endswith(".ogg"):
-                            continue
-                        basename = os.path.basename(member.filename)
-                        if not basename:
-                            continue
-                        target = os.path.join(sfx_dir, "kenney", basename)
-                        os.makedirs(os.path.dirname(target), exist_ok=True)
-                        if not os.path.isfile(target):
-                            with archive.open(member) as source, open(target, "wb") as dest:
-                                dest.write(source.read())
-            except Exception as error:
-                print("Kenney-Soundpaket konnte nicht entpackt werden:", error)
-
-        self.music_intro = self._load_sound(
-            os.path.join(music_dir, "transmission.mp3"), is_music=True, loop=False
-        ) if os.path.isfile(os.path.join(music_dir, "transmission.mp3")) else None
-        self.music_menu = self._load_sound(
-            os.path.join(music_dir, "title.mp3"), is_music=True, loop=True
-        ) if os.path.isfile(os.path.join(music_dir, "title.mp3")) else None
-        self.music_ambient = self._load_sound(
-            os.path.join(music_dir, "sector.mp3"), is_music=True, loop=True
-        ) if os.path.isfile(os.path.join(music_dir, "sector.mp3")) else None
-
-        # Fallback-Musik, falls kein Netzwerk oder kein MP3-Decoder verfuegbar ist.
-        if self.music_intro is None:
-            p = self._write_wav("intro_music_fallback.wav", _synth_intro_music())
-            self.music_intro = self._load_sound(p, is_music=True, loop=False)
-        if self.music_ambient is None:
-            p = self._write_wav("ambient_music_fallback.wav", _synth_ambient_music())
-            self.music_ambient = self._load_sound(p, is_music=True, loop=True)
-        if self.music_menu is None:
-            self.music_menu = self.music_ambient
-
-        self.sfx = {}
-        # Echte CC0-Sci-Fi-Effekte nach Dateinamen den Spielaktionen zuordnen.
-        kenney_files = []
-        kenney_dir = os.path.join(sfx_dir, "kenney")
-        if os.path.isdir(kenney_dir):
-            for filename in sorted(os.listdir(kenney_dir)):
-                if filename.lower().endswith(".ogg"):
-                    path = os.path.join(kenney_dir, filename)
-                    sound = self._load_sound(path, is_music=False, loop=False)
-                    if sound is not None:
-                        kenney_files.append((filename.lower(), sound))
-
-        def find_kenney_sound(words, avoid=()):
-            for filename, sound in kenney_files:
-                if any(word in filename for word in words) and not any(bad in filename for bad in avoid):
-                    return sound
-            return None
-
-        sound_files = {
-            "ui_click": "hover.mp3",
-            "ui_confirm": "victory.mp3",
-            "mission_clear": "victory.mp3",
-        }
-        for name, filename in sound_files.items():
-            path = os.path.join(sfx_dir, filename)
-            if os.path.isfile(path):
-                self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
-
-        # Reale, separate Sci-Fi-Sounds fuer die zentralen Aktionen.
-        real_sfx = {
-            "scan": (("scan", "radar", "sweep", "scanner"), ()),
-            "relay": (("powerup", "power_up", "activate", "energy", "charge"), ("laser",)),
-            "shard": (("pickup", "collect", "item", "crystal", "gem"), ()),
-            "portal_open": (("warp", "teleport", "portal", "shield", "engine"), ()),
-            "locked": (("error", "deny", "negative", "failure"), ()),
-            "jump": (("jump", "boost", "thruster", "engine"), ()),
-        }
-        for action, (words, avoid) in real_sfx.items():
-            sound = find_kenney_sound(words, avoid)
-            if sound is not None:
-                self.sfx[action] = sound
-
-        # Eigene, tiefere Gameplay-Effekte bleiben als Offline-Fallback verfuegbar.
-        fallback_map = {
-            "relay": "relay", "shard": "shard", "locked": "locked",
-            "portal_open": "portal_open", "intro_pulse": "intro_pulse",
-            "intro_signal": "intro_signal", "intro_whoosh": "intro_whoosh",
-            "intro_impact": "intro_impact", "scan": "scan", "jump": "jump",
-            "save": "save", "footstep_0": "jump", "footstep_1": "jump",
-            "footstep_2": "jump", "footstep_3": "jump",
-        }
-        for name, kind in fallback_map.items():
-            if name not in self.sfx:
-                path = self._write_wav("sfx_%s_fallback.wav" % name, _synth_sfx(kind))
-                self.sfx[name] = self._load_sound(path, is_music=False, loop=False)
-        self.apply_audio_volumes()
-
-
-    def apply_audio_volumes(self):
-        m_vol = clamp(self.music_volume, 0.0, 1.0)
-        for m in (self.music_intro, self.music_menu, self.music_ambient):
-            if m is not None:
-                m.setVolume(m_vol)
-        s_vol = clamp(self.sfx_volume, 0.0, 1.0)
-        for snd in self.sfx.values():
-            if snd is not None:
-                snd.setVolume(s_vol)
-
-    def play_music(self, track, restart=False):
-        target = (self.music_intro if track == "intro" else
-                  self.music_menu if track == "menu" else self.music_ambient)
-        if target is None:
-            return
-        if self.active_music is not None and self.active_music is not target:
-            self.active_music.stop()
-        self.active_music = target
-        target.setVolume(clamp(self.music_volume, 0.0, 1.0))
-        target.setLoop(track in ("ambient", "menu"))
-        if restart or target.status() != target.PLAYING:
-            target.stop()
-            target.setTime(0.0)
-            target.play()
-
-    def stop_music(self):
-        if self.active_music is not None:
-            self.active_music.stop()
-            self.active_music = None
-
-    def play_sfx(self, name, volume_mul=1.0):
-        # Mehrere leicht unterschiedliche Schritte verhindern einen immer gleichen Loop.
-        if name == "footstep":
-            choices = [f"footstep_{i}" for i in range(4) if self.sfx.get(f"footstep_{i}") is not None]
-            if not choices:
-                return
-            name = random.choice(choices)
-        snd = self.sfx.get(name)
-        if snd is not None and self.sfx_volume > 0.001:
-            snd.setVolume(clamp(self.sfx_volume * volume_mul, 0.0, 1.0))
-            snd.stop()
-            snd.play()
 
     # ------------------------------------------------------------------ Zustand
     def reset_world_state(self):
@@ -1039,7 +810,6 @@ class AetherfallGame(ShowBase):
         self.walk_speed = 11.5
         self.sprint_speed = 19.0
         self.player_distance = 0.0
-        self.footstep_accum = 0.0
         self.play_time = 0.0
         self.stamina = 100.0
         self.can_sprint = True
@@ -1061,6 +831,161 @@ class AetherfallGame(ShowBase):
             self.textures[key] = t
         return t
 
+
+    # ------------------------------------------------------------------- Audio
+    def setup_audio(self):
+        """Erzeugt (einmalig) Intro-Klang und Musik und waehlt die Tonausgabe:
+        bevorzugt pygame.mixer, sonst das Panda3D-Audio (OpenAL)."""
+        self.intro_sfx = None
+        self.intro_gain = 1.0
+        self.intro_stopping = False
+        self.music = None
+        self.music_started = False
+        self.music_gain = 0.0
+        self.music_ready = False
+        self.music_failed = False
+        try:
+            os.makedirs(self.AUDIO_DIR, exist_ok=True)
+            intro_path = os.path.join(self.AUDIO_DIR, "intro_%s.wav" % self.AUDIO_VERSION)
+            if not os.path.exists(intro_path):
+                print("AETHERFALL: erzeuge Intro-Klang (nur beim ersten Start) ...")
+                synth_intro(intro_path, self.INTRO_LEN)
+            if self.pg:
+                self.pg.load_intro(intro_path)
+                print("AETHERFALL Audio: nutze", self.pg.describe())
+            else:
+                print("AETHERFALL Audio: pygame nicht nutzbar (%s) - nutze Panda3D-Audio." % self.pg_error)
+                print("   Tipp: In Thonny unter Werkzeuge > Pakete verwalten 'pygame' installieren.")
+                self.intro_sfx = self.loader.loadSfx(Filename.fromOsSpecific(intro_path))
+            self.music_path = os.path.join(self.AUDIO_DIR, "music_%s.wav" % self.AUDIO_VERSION)
+            if os.path.exists(self.music_path):
+                self.music_ready = True
+            else:
+                print("AETHERFALL: erzeuge Hintergrundmusik im Hintergrund (nur beim ersten Start) ...")
+                threading.Thread(target=self._music_job, daemon=True).start()
+        except Exception:
+            traceback.print_exc()
+            self.music_failed = True
+
+    def _music_job(self):
+        try:
+            synth_music(self.music_path)
+            self.music_ready = True
+        except Exception:
+            traceback.print_exc()
+            self.music_failed = True
+
+    # kleine Weichen: pygame oder Panda3D
+    def a_intro_time(self):
+        try:
+            if self.pg:
+                return self.pg.intro_time()
+            if self.intro_sfx:
+                return self.intro_sfx.getTime()
+        except Exception:
+            pass
+        return 0.0
+
+    def a_intro_volume(self, v):
+        try:
+            if self.pg:
+                self.pg.intro_volume(v)
+            elif self.intro_sfx:
+                self.intro_sfx.setVolume(v)
+        except Exception:
+            pass
+
+    def a_intro_stop(self):
+        try:
+            if self.pg:
+                self.pg.intro_stop()
+            elif self.intro_sfx:
+                self.intro_sfx.stop()
+        except Exception:
+            pass
+
+    def a_music_volume(self, v):
+        try:
+            if self.pg:
+                self.pg.music_volume(v)
+            elif self.music:
+                self.music.setVolume(v)
+        except Exception:
+            pass
+
+    def play_intro_sfx(self):
+        self.intro_gain = 1.0
+        self.intro_stopping = False
+        try:
+            if self.pg:
+                self.pg.intro_play(self.master_volume)
+            elif self.intro_sfx:
+                self.intro_sfx.setVolume(self.master_volume)
+                self.intro_sfx.play()
+        except Exception:
+            traceback.print_exc()
+
+    def music_target(self):
+        mode = self.mode
+        if mode == "intro":
+            return 1.0 if self.intro_t >= 7.0 else 0.0
+        if mode in ("paused", "settings") and self.world_root is not None:
+            return 0.4
+        if mode == "playing":
+            return 0.75
+        if mode == "loading":
+            return 0.6
+        return 1.0
+
+    def audio_diagnose(self, label):
+        """Gibt den Audio-Zustand im Terminal aus (hilft bei der Fehlersuche)."""
+        try:
+            parts = ["AETHERFALL Audio [%s]:" % label,
+                     "Ausgabe=%s" % ("pygame" if self.pg else "Panda3D/OpenAL"),
+                     "Lautstärke=%.2f" % self.master_volume,
+                     "Intro %.1fs" % self.a_intro_time(),
+                     "Musik=%s" % ("läuft (Pegel %.2f)" % self.music_gain if self.music_started
+                                   else "noch nicht gestartet (fertig=%s, Fehler=%s)" % (self.music_ready, self.music_failed))]
+            print("  ".join(parts))
+        except Exception:
+            traceback.print_exc()
+
+    def update_audio(self, dt):
+        m = self.master_volume
+        self.audio_diag_t = getattr(self, "audio_diag_t", 0.0) + dt
+        if self.audio_diag_t >= 2.0 and not getattr(self, "audio_diag_1", False):
+            self.audio_diag_1 = True
+            self.audio_diagnose("2 s nach Start")
+        if self.audio_diag_t >= 12.0 and not getattr(self, "audio_diag_2", False):
+            self.audio_diag_2 = True
+            self.audio_diagnose("12 s nach Start")
+        # Intro-Klang (mit Ausblenden beim Ueberspringen)
+        if self.intro_stopping:
+            self.intro_gain = max(0.0, self.intro_gain - 2.5 * dt)
+            if self.intro_gain <= 0.0:
+                self.a_intro_stop()
+                self.intro_stopping = False
+        self.a_intro_volume(m * self.intro_gain)
+        # Musik starten, sobald sie erzeugt ist
+        if not self.music_started and self.music_ready and not self.music_failed:
+            try:
+                if self.pg:
+                    self.pg.music_start(self.music_path)
+                else:
+                    self.music = self.loader.loadMusic(Filename.fromOsSpecific(self.music_path))
+                    self.music.setLoop(True)
+                    self.music.setVolume(0.0)
+                    self.music.play()
+                self.music_started = True
+            except Exception:
+                traceback.print_exc()
+                self.music_failed = True
+        if self.music_started:
+            want = self.music_target()
+            step = 0.35 * dt
+            self.music_gain += clamp(want - self.music_gain, -3.0 * step, step)
+            self.a_music_volume(m * self.music_gain * 0.85)
+
     # -------------------------------------------------------------- Einstellungen
     def load_settings(self):
         try:
@@ -1070,22 +995,16 @@ class AetherfallGame(ShowBase):
             self.base_fov = clamp(float(d.get("fov", 82)), 60, 105)
             self.bloom_enabled = bool(d.get("bloom", True))
             self.show_fps = bool(d.get("show_fps", False))
-            self.music_volume = clamp(float(d.get("music_volume", 0.70)), 0.0, 1.0)
-            self.sfx_volume = clamp(float(d.get("sfx_volume", 0.80)), 0.0, 1.0)
+            self.master_volume = clamp(float(d.get("volume", 0.6)), 0.0, 1.0)
         except (OSError, ValueError, TypeError):
             pass
 
     def save_settings(self):
         try:
             with open(self.SETTINGS_PATH, "w", encoding="utf-8") as handle:
-                json.dump({
-                    "sensitivity": self.mouse_sensitivity,
-                    "fov": self.base_fov,
-                    "bloom": self.bloom_enabled,
-                    "show_fps": self.show_fps,
-                    "music_volume": self.music_volume,
-                    "sfx_volume": self.sfx_volume,
-                }, handle, indent=2)
+                json.dump({"sensitivity": self.mouse_sensitivity, "fov": self.base_fov,
+                           "bloom": self.bloom_enabled, "show_fps": self.show_fps,
+                           "volume": self.master_volume}, handle, indent=2)
         except OSError:
             pass
 
@@ -1253,18 +1172,13 @@ class AetherfallGame(ShowBase):
 
     def add_button(self, text, z, command, x=0.18, width=0.78, parent=None):
         parent = parent or self.a2dLeftCenter
-
-        def run_with_click_sound():
-            self.play_sfx("ui_click", volume_mul=0.45)
-            command()
-
         btn = DirectButton(
             parent=parent, text=text, text_scale=0.047, text_align=TextNode.ALeft,
             text_pos=(0.07, -0.016), text_fg=DIM, text_shadow=(0, 0, 0, 0.6),
             frameColor=((0.05, 0.12, 0.18, 0.0), (0.10, 0.32, 0.42, 0.70),
                         (0.07, 0.20, 0.30, 0.65), (0.1, 0.1, 0.1, 0.3)),
             frameSize=(0, width, -0.055, 0.06), relief=DGG.FLAT,
-            pos=(x, 0, z), command=run_with_click_sound, pressEffect=0,
+            pos=(x, 0, z), command=command, pressEffect=0,
             rolloverSound=None, clickSound=None)
         bar = DirectFrame(parent=btn, frameColor=(0.25, 0.8, 1.0, 0.30),
                           frameSize=(0, 0.007, -0.055, 0.06))
@@ -1315,19 +1229,12 @@ class AetherfallGame(ShowBase):
             self.accept(k, self.set_key, [k, True])
             self.accept(k + "-up", self.set_key, [k, False])
         self.accept("space", self.on_space)
-        for thrower in self.buttonThrowers:
-            thrower.node().setButtonDownEvent("aetherfall-any-button")
-        self.accept("aetherfall-any-button", self.on_any_button)
         self.accept("enter", self.skip_intro)
         self.accept("mouse1", self.skip_intro)
         self.accept("e", self.interact)
         self.accept("q", self.scan)
         self.accept("f5", self.save_game)
         self.accept("f3", self.toggle_fps)
-
-    def on_any_button(self, button=None):
-        if self.mode == "intro":
-            self.skip_intro()
 
     def set_key(self, key, value):
         self.keys[key] = value
@@ -1384,14 +1291,14 @@ class AetherfallGame(ShowBase):
                          frame=(-1, 1, -1, 1), name="planet-halo")
         halo.setScale(radius / 0.72)
         halo.setBin("background", S_HALO)
-        light = (0.80, 0.45, 0.35)
+        light = (0.80, 0.45, 0.35)  # Richtung zur Lichtquelle (links-vorne-oben)
         ll = math.sqrt(sum(c * c for c in light))
         light = tuple(-c / ll for c in light)
 
         def shade(nx, ny, nz):
             d = clamp(nx * light[0] + ny * light[1] + nz * light[2] + 0.12)
             k = 0.07 + 1.0 * smoothstep(d)
-            rim = 1.0 - abs(ny)
+            rim = 1.0 - abs(ny)  # kuehlerer Rand
             return (k * 1.0, k * 1.0, k * (1.0 + 0.2 * rim), 1)
         body = root.attachNewNode(make_sphere_node("planet-body", radius, 28, 56, color_fn=shade))
         body.setTexture(self.tex("planet"))
@@ -1498,6 +1405,7 @@ class AetherfallGame(ShowBase):
         planet.setPos(54, 160, 8)
         self.space_planet_body = self._planet_body
 
+        # Der "letzte Signal"-Sender: ein schwacher Leuchtpunkt mit Pulsen.
         beacon = near.attachNewNode("beacon")
         beacon.setPos(8, 95, -17)
         g = make_card(beacon, self.tex("glow"), (0.4, 0.9, 1.0, 1.0), name="beacon-glow")
@@ -1512,6 +1420,7 @@ class AetherfallGame(ShowBase):
             c.setDepthTest(False)
             self.space_pulses.append(c)
 
+        # Treibende Kristallsplitter fuer Tiefe
         rng = random.Random(77)
         self.space_gems = []
         for i in range(9):
@@ -1553,89 +1462,93 @@ class AetherfallGame(ShowBase):
         self.clear_ui()
         self.destroy_intro_nodes()
         self.mode = "intro"
-        self.intro_t = self.menu_t = 0.0
+        self.intro_t = 0.0
+        self.menu_t = 0.0
         self.space_root.stash()
         self.unlock_mouse()
-        self.play_music("intro", restart=True)
-        a2d, n = self.aspect2d, self.intro_nodes
-        logo = a2d.attachNewNode("northstar-logo")
-        verts = [((0,0,0),None,(.6,.95,1,1),None)]
+        a2d = self.aspect2d
+        n = self.intro_nodes
+        # Studio-Logo: vierzackiger Stern
+        logo = a2d.attachNewNode("logo")
+        verts = [((0, 0, 0), None, (0.6, 0.95, 1, 1), None)]
         for i in range(9):
-            r = .115 if i%2==0 else .026
-            a = math.radians(90+45*i)
-            verts.append(((math.cos(a)*r,0,math.sin(a)*r),None,(.4,.88,1,1),None))
-        star = logo.attachNewNode(build_node("logo-star",verts,[(0,i,i+1) for i in range(1,9)],"v3c4"))
-        star.setTwoSided(True); star.setTransparency(TransparencyAttrib.MAlpha)
-        glow = make_card(logo,self.tex("glow"),(.3,.8,1,.8),billboard=None,name="logo-glow")
-        glow.setScale(.42); logo.setPos(0,0,.14); logo.setTransparency(TransparencyAttrib.MAlpha); n.append(logo)
-        mk = lambda *a, **k: n.append(self.add_text(*a,track=False,**k)) or n[-1]
+            r = 0.115 if i % 2 == 0 else 0.026
+            a = math.radians(90 + 45 * i)
+            verts.append(((math.cos(a) * r, 0, math.sin(a) * r), None, (0.4, 0.88, 1, 1), None))
+        tris = [(0, i, i + 1) for i in range(1, 9)]
+        star = logo.attachNewNode(build_node("logo-star", verts, tris, "v3c4"))
+        star.setTwoSided(True)
+        star.setTransparency(TransparencyAttrib.MAlpha)
+        glow = make_card(logo, self.tex("glow"), (0.3, 0.8, 1.0, 0.8), billboard=None, name="logo-glow")
+        glow.setScale(0.42)
+        logo.setPos(0, 0, 0.14)
+        logo.setTransparency(TransparencyAttrib.MAlpha)
+        n.append(logo)
+        mk = lambda *a, **k: n.append(self.add_text(*a, track=False, **k)) or n[-1]
         self.intro = {
-            "logo":logo, "star":star,
-            "studio":mk(spaced(self.STUDIO_NAME),(0,-.10),.062,(.78,.93,1,1)),
-            "presents":mk(spaced("PRÄSENTIERT"),(0,-.20),.026,DIM),
-            "chapter":mk("EINE NACHRICHT AUS DER TIEFE",(0,.30),.024,CYAN),
-            "story1":mk("Tief im Randgebiet des bekannten Alls\nverstummte vor langer Zeit eine ganze Welt.",(0,.04),.042,TEXT),
-            "story2":mk("Ein schwaches Signal durchbricht die Stille.\nSein Ursprung: ein vergessener Planet.",(0,.04),.042,TEXT),
-            "story3":mk("Die letzte Expedition folgt seiner Spur.\nDoch niemand weiß, was dort noch wartet.",(0,.04),.042,TEXT),
-            "story4":mk("Drei Relais. Vier verlorene Erinnerungen.\nEine Wahrheit, die ans Licht muss.",(0,.04),.042,TEXT),
-            "title":mk(spaced("AETHERFALL"),(0,.04),.135,(.90,.97,1,1),may_change=True),
-            "subtitle":mk(spaced("THE LAST SIGNAL"),(0,-.10),.05,CYAN),
-            "tagline":mk("Jede Antwort beginnt mit einem Signal.",(0,-.22),.03,DIM),
-            "hint":mk("BELIEBIGE TASTE DRÜCKEN  -  INTRO ÜBERSPRINGEN",(0,-.90),.02,(.45,.58,.7,1)),
+            "logo": logo, "star": star,
+            "studio": mk(spaced(self.STUDIO_NAME), (0, -0.10), 0.062, (0.78, 0.93, 1, 1)),
+            "presents": mk(spaced("PRÄSENTIERT"), (0, -0.20), 0.026, DIM),
+            "title": mk(spaced("AETHERFALL"), (0, 0.04), 0.135, (0.90, 0.97, 1, 1), may_change=True),
+            "subtitle": mk(spaced("THE LAST SIGNAL"), (0, -0.10), 0.05, CYAN),
+            "tagline": mk("Ein Signal wartet jenseits des Horizonts.", (0, -0.22), 0.03, DIM),
+            "hint": mk("LEERTASTE  oder  KLICK  -  ÜBERSPRINGEN", (0, -0.90), 0.02, (0.45, 0.58, 0.7, 1)),
         }
-        for key in ("logo","studio","presents","chapter","story1","story2","story3","story4","title","subtitle","tagline","hint"):
-            self.intro[key].setTransparency(TransparencyAttrib.MAlpha)
-            self.intro[key].setAlphaScale(0.0)
-        self.intro_title_pulse = self.intro_logo_sound = self.intro_revealed = False
-        self.intro_cues = set()
+        for key in ("studio", "presents", "title", "subtitle", "tagline", "hint", "logo"):
+            node = self.intro[key]
+            node.setTransparency(TransparencyAttrib.MAlpha)
+            node.setAlphaScale(0.0)
+        self.intro_title_pulse = False
+        self.intro_revealed = False
         self.fade_a = self.fade_target = 0.0
-
+        self.play_intro_sfx()
 
     def skip_intro(self):
         if self.mode == "intro":
             self.mode = "intro-skip"
+            self.intro_stopping = True
             self.transition(self.show_menu)
 
     def update_intro(self, dt):
-        self.intro_t += dt
-        t, I = self.intro_t, self.intro
-        logo_alpha = ramp(t,.5,1.4) * (1-ramp(t,5.0,5.8))
-        I["logo"].setAlphaScale(logo_alpha)
-        I["logo"].setScale(lerp(.35,1.0,ease_out(t/1.8)))
-        I["star"].setR(lerp(-110,0,ease_out(t/2.0)))
-        I["studio"].setAlphaScale(ramp(t,1.5,2.4)*(1-ramp(t,4.6,5.3)))
-        I["presents"].setAlphaScale(ramp(t,2.4,3.1)*(1-ramp(t,4.6,5.3)))
-        pages = [("story1",6.1,7.0,10.0,10.8),("story2",11.0,11.8,15.0,15.8),
-                 ("story3",16.0,16.8,20.0,20.8),("story4",21.0,21.8,24.0,24.8)]
-        for key, fi, hold, fo, end in pages:
-            I[key].setAlphaScale(ramp(t,fi,hold)*(1-ramp(t,fo,end)))
-        I["chapter"].setAlphaScale(ramp(t,5.5,6.2)*(1-ramp(t,24.2,25.0)))
-        if t>=5.2 and not self.intro_revealed:
-            self.intro_revealed=True
+        # Die Bildfolge richtet sich nach dem Intro-Klang, damit beides auch bei
+        # niedriger Bildrate synchron bleibt.
+        t_sound = self.a_intro_time() if not self.intro_stopping else 0.0
+        self.intro_t = max(self.intro_t + dt, t_sound)
+        t = self.intro_t
+        I = self.intro
+        out = 1.0 - ramp(t, 3.6, 4.3)
+        # Logo
+        k = ease_out((t - 0.5) / 1.3)
+        I["logo"].setScale(max(0.001, lerp(0.4, 1.0, k)))
+        I["star"].setR(lerp(-90, 0, k))
+        I["logo"].setAlphaScale(ramp(t, 0.5, 1.3) * out)
+        I["studio"].setAlphaScale(ramp(t, 1.2, 2.2) * out)
+        I["presents"].setAlphaScale(ramp(t, 1.9, 2.7) * out)
+        # Enthuellung des Weltraums
+        if t >= 4.4 and not self.intro_revealed:
+            self.intro_revealed = True
             self.space_root.unstash()
-            self.fade_a=self.fade_target=1.0
+            self.fade_a = self.fade_target = 1.0
         if self.intro_revealed:
-            self.fade_a=1.0-ramp(t,5.2,8.2)
-        for cue_time, cue_name in ((3.0,"intro_signal"),(10.7,"intro_whoosh"),(15.7,"intro_signal"),(20.7,"intro_whoosh")):
-            cue_id=cue_name+str(cue_time)
-            if t>=cue_time and cue_id not in self.intro_cues:
-                self.intro_cues.add(cue_id); self.play_sfx(cue_name)
-        progress=smoothstep(t/self.INTRO_LEN)
-        self.update_space(dt,dolly=-42.0*(1.0-progress))
-        title_alpha=ramp(t,25.0,26.4)
-        I["title"].setAlphaScale(title_alpha)
-        I["title"].setScale(.135*lerp(1.16,1.0,title_alpha))
-        I["subtitle"].setAlphaScale(ramp(t,26.0,27.0))
-        I["tagline"].setAlphaScale(ramp(t,27.0,28.0))
-        I["hint"].setAlphaScale(.82*ramp(t,1.8,2.6))
-        if t>=25.0 and not self.intro_title_pulse:
-            self.intro_title_pulse=True
-            self.play_sfx("intro_impact")
-            self.intro_nodes.append(self.spawn_pulse(self.aspect2d,(0,0,0.0),(.4,.85,1.0,.55),1.7,2.6,ground=False,overlay=True))
-        if t>=self.INTRO_LEN:
-            self.mode="menu"
+            f = 1.0 - ramp(t, 4.4, 6.4)
+            self.fade_a = self.fade_target = f
+        # Titel
+        tk = ramp(t, 6.4, 7.8)
+        I["title"].setAlphaScale(tk)
+        I["title"].setScale(0.135 * lerp(1.14, 1.0, tk))
+        I["subtitle"].setAlphaScale(ramp(t, 7.6, 8.6))
+        I["tagline"].setAlphaScale(ramp(t, 8.9, 9.9))
+        I["hint"].setAlphaScale(0.8 * ramp(t, 1.5, 2.5))
+        if t >= 6.4 and not self.intro_title_pulse:
+            self.intro_title_pulse = True
+            self.intro_nodes.append(self.spawn_pulse(self.aspect2d, (0, 0, 0.0), (0.4, 0.85, 1.0, 0.55),
+                                                     1.7, 2.6, ground=False, overlay=True))
+        p = ease_out(clamp(t / self.INTRO_LEN))
+        p = lerp(0.0, 1.0, smoothstep(t / self.INTRO_LEN))
+        self.update_space(dt, dolly=-34.0 * (1.0 - p))
+        if t >= self.INTRO_LEN:
+            self.mode = "menu"
             self.show_menu(from_intro=True)
-
 
     # ===================================================================
     #  MENUES
@@ -1657,7 +1570,6 @@ class AetherfallGame(ShowBase):
         self.unlock_mouse()
         self.mode = "menu"
         self.go_space_mode()
-        self.play_music("menu", restart=False)
         if not from_intro:
             self.menu_t = 0.0
         self.add_side_panel()
@@ -1680,7 +1592,7 @@ class AetherfallGame(ShowBase):
         self.add_button("BEENDEN", z - 0.28, self.user_exit)
         self.add_text("WASD Bewegen  |  MAUS Umsehen  |  E Interagieren  |  Q Scanner  |  ESC Menü",
                       (x0, -0.93), 0.02, (0.45, 0.60, 0.72, 1), TextNode.ALeft, L)
-        self.add_text("v2.3", (1.2, -0.93), 0.017, (0.30, 0.42, 0.52, 1), TextNode.ALeft, L)
+        self.add_text("v2.0", (1.2, -0.93), 0.017, (0.30, 0.42, 0.52, 1), TextNode.ALeft, L)
         self.begin_ui_fade(0.9 if from_intro else 0.6)
         if was_intro:
             self.intro_out = [self.now, 0.9]
@@ -1697,8 +1609,8 @@ class AetherfallGame(ShowBase):
 
     def make_slider_row(self, label, z, lo, hi, value, on_change, fmt):
         L = self.a2dLeftCenter
-        self.add_text(label, (0.21, z + 0.045), 0.026, (0.65, 0.81, 0.91, 1), TextNode.ALeft, L)
-        val_text = self.add_text(fmt(value), (1.14, z - 0.012), 0.026, CYAN, TextNode.ALeft, L,
+        self.add_text(label, (0.21, z + 0.05), 0.028, (0.65, 0.81, 0.91, 1), TextNode.ALeft, L)
+        val_text = self.add_text(fmt(value), (1.14, z - 0.012), 0.028, CYAN, TextNode.ALeft, L,
                                  may_change=True)
 
         def changed():
@@ -1726,30 +1638,21 @@ class AetherfallGame(ShowBase):
             self.base_fov = v
             self.apply_fov()
             self.save_settings()
-
-        def set_music(v):
-            self.music_volume = v
-            self.apply_audio_volumes()
-            self.save_settings()
-
-        def set_sfx(v):
-            self.sfx_volume = v
-            self.apply_audio_volumes()
-            self.save_settings()
-
-        self.make_slider_row("Mausempfindlichkeit", 0.44, 0.04, 0.35, self.mouse_sensitivity,
+        self.make_slider_row("Mausempfindlichkeit", 0.38, 0.04, 0.35, self.mouse_sensitivity,
                              set_sens, lambda v: "%.2f" % v)
-        self.make_slider_row("Sichtfeld", 0.27, 60.0, 105.0, self.base_fov,
+        self.make_slider_row("Sichtfeld", 0.16, 60.0, 105.0, self.base_fov,
                              set_fov, lambda v: "%d°" % round(v))
-        self.make_slider_row("Musiklautstärke (Intro, Menü & Welt)", 0.10, 0.0, 1.0, self.music_volume,
-                             set_music, lambda v: "%d%%" % round(v * 100))
-        self.make_slider_row("Effektlautstärke (SFX)", -0.07, 0.0, 1.0, self.sfx_volume,
-                             set_sfx, lambda v: "%d%%" % round(v * 100))
 
+        def set_vol(v):
+            self.master_volume = v
+            self.save_settings()
+        self.make_slider_row("Lautstärke (Musik & Intro)", -0.06, 0.0, 1.0, self.master_volume,
+                             set_vol, lambda v: "%d %%" % round(v * 100))
+        L = self.a2dLeftCenter
         bloom_btn = self.add_button("LEUCHTEFFEKT (BLOOM):  %s" % ("AN" if self.bloom_enabled else "AUS"),
-                                    -0.25, lambda: None)
+                                    -0.26, lambda: None)
         fps_btn = self.add_button("FPS-ANZEIGE:  %s" % ("AN" if self.show_fps else "AUS"),
-                                  -0.39, lambda: None)
+                                  -0.40, lambda: None)
 
         def toggle_bloom():
             self.bloom_enabled = not self.bloom_enabled
@@ -1763,7 +1666,7 @@ class AetherfallGame(ShowBase):
             fps_btn["text"] = "FPS-ANZEIGE:  %s" % ("AN" if self.show_fps else "AUS")
         bloom_btn["command"] = toggle_bloom
         fps_btn["command"] = toggle_fps_btn
-        self.add_button("ZURÜCK", -0.58, self.show_menu if self.world_root is None else self.show_pause)
+        self.add_button("ZURÜCK", -0.62, self.show_menu if self.world_root is None else self.show_pause)
         self.begin_ui_fade(0.4)
 
     def show_credits(self):
@@ -1774,7 +1677,7 @@ class AetherfallGame(ShowBase):
         self.add_text("Ein unabhängiges Spielprojekt", (0.21, 0.30), 0.028, TEXT, TextNode.ALeft, L)
         self.add_text("Konzept, Spielwelt und Programmierung", (0.21, 0.12), 0.024, DIM, TextNode.ALeft, L)
         self.add_text("Erstellt mit Python und Panda3D", (0.21, 0.02), 0.024, DIM, TextNode.ALeft, L)
-        self.add_text("Grafiken und Klänge entstehen prozedural im Code.", (0.21, -0.08), 0.024, DIM,
+        self.add_text("Alle Grafiken entstehen prozedural im Code.", (0.21, -0.08), 0.024, DIM,
                       TextNode.ALeft, L)
         self.add_text("Vielen Dank fürs Erkunden.", (0.21, -0.27), 0.03, TEXT, TextNode.ALeft, L)
         self.add_button("ZURÜCK", -0.55, self.show_menu)
@@ -1916,8 +1819,10 @@ class AetherfallGame(ShowBase):
              + 1.0 * math.sin((x + y) * 0.071) + 0.45 * math.sin(x * 0.12) * math.cos(y * 0.08)
              + 0.35 * math.sin(x * 0.23 + y * 0.17) * math.cos(y * 0.21 - x * 0.13))
         r = math.hypot(x, y)
+        # flache Landeplattform um den Startpunkt
         f = smoothstep((r - 10.0) / 22.0)
         h = lerp(2.1, h, f)
+        # Gebirgsring als natuerliche Weltgrenze
         if r > 170.0:
             wall = smoothstep((r - 170.0) / 80.0)
             h += 38.0 * wall * (0.7 + 0.3 * math.sin(math.atan2(y, x) * 5.0 + r * 0.02))
@@ -1980,8 +1885,10 @@ class AetherfallGame(ShowBase):
                     k = smoothstep((h - 3.0) / 8.0)
                     c = lerp_color((0.22, 0.33, 0.37, 1), (0.40, 0.44, 0.50, 1), k)[:3]
                 c = tuple(c[i] * (1.0 - 1.6 * slope) + (0.10, 0.12, 0.15)[i] * 1.6 * slope * 0.7 for i in range(3))
+                # leuchtende Adern im Boden
                 vein = max(0.0, math.sin(x * 0.09 + math.sin(y * 0.05) * 2.0) * math.sin(y * 0.083 + x * 0.02)) ** 6
                 c = (c[0] + vein * 0.05, c[1] + vein * 0.34, c[2] + vein * 0.40)
+                # alte Strasse zum letzten Tor
                 if 4.0 < y < 150.0:
                     d = abs(x - self.road_center(y))
                     if d < 3.2:
@@ -2003,6 +1910,7 @@ class AetherfallGame(ShowBase):
         terrain.setTexture(self.tex("detail"))
         terrain.setTwoSided(True)
 
+        # Wasser
         cm = CardMaker("water")
         cm.setFrame(-900, 900, -900, 900)
         water = self.world_root.attachNewNode(cm.generate())
@@ -2091,6 +1999,7 @@ class AetherfallGame(ShowBase):
                     return x, y
             return None
 
+        # Felsen
         count = 0
         while count < 120:
             p = pick()
@@ -2107,6 +2016,7 @@ class AetherfallGame(ShowBase):
                 obstacles.append((x, y, s * 0.85))
             count += 1
 
+        # Kristallcluster
         palette = [(0.15, 0.80, 1.0, 1), (0.25, 0.55, 1.0, 1), (0.55, 0.35, 1.0, 1), (0.20, 1.0, 0.75, 1)]
         for _ in range(48):
             p = pick(158.0, 12.0)
@@ -2125,6 +2035,7 @@ class AetherfallGame(ShowBase):
             obstacles.append((x, y, 1.1))
             sprites.append((x, y, z + 1.6, rng.uniform(4.5, 7.0), col))
 
+        # Pilze (in Senken)
         placed = 0
         for _ in range(300):
             if placed >= 55:
@@ -2145,6 +2056,7 @@ class AetherfallGame(ShowBase):
             if rng.random() < 0.5:
                 sprites.append((x, y, z + h + 0.3, r * 3.2, cap))
 
+        # Glasschilf
         for _ in range(38):
             p = pick(155.0, 10.0)
             if not p:
@@ -2161,6 +2073,7 @@ class AetherfallGame(ShowBase):
                 glow.blob(sx + lean[0], sy + lean[1], sz + hgt, 0.2, 0.2, 0.32,
                           (0.15, 0.85, 0.95, 1), rng, seg=6, rings=3, jitter=0.05)
 
+        # Ruinen: Bogen und Saeulen
         stone = (0.24, 0.31, 0.38, 1)
         rune = (0.20, 0.85, 1.0, 1)
         for i in range(14):
@@ -2193,6 +2106,7 @@ class AetherfallGame(ShowBase):
                     lit.box(bx, by, self.terrain_height(bx, by) + 0.3, rng.uniform(0.5, 1.0), rng.uniform(0.4, 0.8),
                             0.35, stone, heading=rng.uniform(0, 360))
 
+        # Monolithen
         for _ in range(7):
             p = pick(150.0, 20.0)
             if not p:
@@ -2208,6 +2122,7 @@ class AetherfallGame(ShowBase):
             obstacles.append((x, y, 1.5))
             sprites.append((x, y, z + hz * 1.0, 6.0, rune))
 
+        # Landeplattform
         sz = self.terrain_height(0, 0)
         lit.box(0, 0, sz - 0.1, 7.5, 7.5, 0.35, (0.16, 0.25, 0.32, 1))
         for cx_, cy_ in ((6, 6), (-6, 6), (6, -6), (-6, -6)):
@@ -2219,7 +2134,7 @@ class AetherfallGame(ShowBase):
         glow.box(0, -4.38, sz + 1.5, 1.5, 0.02, 0.8, (0.2, 0.7, 0.95, 1))
         obstacles.append((0, -4.6, 1.6))
 
-        wr.attachNewNode(lit.build("props-lit"))
+        lit_np = wr.attachNewNode(lit.build("props-lit"))
         glow_np = wr.attachNewNode(glow.build("props-glow"))
         glow_np.setLightOff(1)
         ring = wr.attachNewNode(make_torus_node("spawn-ring", 6.2, 0.07, (0.2, 0.75, 1.0, 1), 64, 5))
@@ -2420,7 +2335,6 @@ class AetherfallGame(ShowBase):
             P["halo"].setColor(1.0, 0.7, 0.35, 0.8)
             P["beam"].setColor(1.0, 0.8, 0.45, 0.35)
             if not silent:
-                self.play_sfx("portal_open")
                 self.flash((1.0, 0.85, 0.5), 0.9)
                 self.show_banner("DAS LETZTE TOR ERWACHT  -  Betritt den Lichtkreis im Norden.", 5.0)
                 self.spawn_pulse(self.world_root, P["pos"] + Vec3(0, -1, 0.3), (1.0, 0.8, 0.4, 0.8), 34, 2.6,
@@ -2460,7 +2374,6 @@ class AetherfallGame(ShowBase):
         self.keys = {}
         self.lock_mouse()
         self.vignette_np.show()
-        self.play_music("ambient", restart=False)
         self.show_hud()
         self.show_banner("EXPEDITION GESTARTET  -  Finde die drei Signalrelais.  [Q] Scanner", 5.0)
         self.apply_fov()
@@ -2478,6 +2391,7 @@ class AetherfallGame(ShowBase):
         H = self.hud
         TL, TR, TC, BC, BL = (self.a2dTopLeft, self.a2dTopRight, self.a2dTopCenter,
                               self.a2dBottomCenter, self.a2dBottomLeft)
+        # Missions-Block
         self.add_frame(TL, (0.3, 0.8, 1.0, 0.8), (0, 0.004, -0.13, 0.0), pos=(0.08, 0, -0.06))
         self.add_text("MISSION", (0.10, -0.075), 0.019, CYAN, TextNode.ALeft, TL)
         H["objective"] = self.add_text("", (0.10, -0.125), 0.032, TEXT, TextNode.ALeft, TL, may_change=True)
@@ -2490,6 +2404,7 @@ class AetherfallGame(ShowBase):
             f = self.add_frame(TL, PIP_OFF, (-0.011, 0.011, -0.011, 0.011), pos=(0.36 + i * 0.05, 0, -0.228))
             f.setR(45)
             H["shard_pips"].append(f)
+        # Kompass
         self.add_frame(TC, (0.4, 0.8, 1.0, 0.35), (-0.62, 0.62, -0.002, 0.0), pos=(0, 0, -0.105))
         H["compass"] = []
         for ang, name in ((0, "N"), (45, "NO"), (90, "O"), (135, "SO"), (180, "S"),
@@ -2506,10 +2421,13 @@ class AetherfallGame(ShowBase):
         H["marker"] = self.add_frame(TC, (1.0, 0.8, 0.4, 1), (-0.012, 0.012, -0.012, 0.012), pos=(0, 0, -0.13))
         H["marker"].setR(45)
         H["marker_text"] = self.add_text("", (0, -0.175), 0.02, WARM, TextNode.ACenter, TC, may_change=True)
+        # Fadenkreuz
         H["cross"] = self.add_frame(self.aspect2d, (0.8, 0.95, 1, 0.8), (-0.004, 0.004, -0.004, 0.004))
+        # Hinweis / Banner
         H["prompt_bg"] = self.add_frame(BC, (0.02, 0.06, 0.10, 0.6), (-0.55, 0.55, -0.04, 0.04), pos=(0, 0, 0.24))
         H["prompt"] = self.add_text("", (0, 0.23), 0.027, TEXT, TextNode.ACenter, BC, may_change=True)
         H["banner"] = self.add_text("", (0, -0.30), 0.03, CYAN, TextNode.ACenter, TC, may_change=True)
+        # Ausdauer & Scanner unten links
         self.add_text("AUSDAUER", (0.08, 0.14), 0.016, DIM, TextNode.ALeft, BL)
         self.add_frame(BL, (0.07, 0.14, 0.20, 0.7), (0, 0.42, -0.006, 0.006), pos=(0.08, 0, 0.115))
         H["stamina"] = self.add_frame(BL, (0.3, 0.85, 1.0, 1), (0, 0.42, -0.006, 0.006), pos=(0.08, 0, 0.115))
@@ -2579,6 +2497,7 @@ class AetherfallGame(ShowBase):
                 f["frameColor"] = GOOD if i < relays else PIP_OFF
             for i, f in enumerate(H["shard_pips"]):
                 f["frameColor"] = CYAN if i < shards else PIP_OFF
+        # Kompass
         bp = (-self.player_heading) % 360.0
         for ang, t in H["compass"]:
             rel = ((ang - bp + 540.0) % 360.0) - 180.0
@@ -2606,6 +2525,7 @@ class AetherfallGame(ShowBase):
             H["marker"].show()
             H["marker_text"].setPos(clamp(rel / 90.0, -1, 1) * 0.62, -0.175)
             self.set_if_changed("mt", H["marker_text"], "%d m" % int(dist))
+        # Hinweis
         near = self.nearest_target()
         prompt, show = "", False
         if near and near[3] < 6.5:
@@ -2625,6 +2545,7 @@ class AetherfallGame(ShowBase):
         H["prompt"].setAlphaScale(pa)
         H["prompt_bg"].setTransparency(TransparencyAttrib.MAlpha)
         H["prompt_bg"].setAlphaScale(pa)
+        # Banner
         if self.now < self.banner_until:
             self.set_if_changed("banner", H["banner"], self.banner_message)
             a = min(ramp(self.now, self.banner_start, self.banner_start + 0.3),
@@ -2633,6 +2554,7 @@ class AetherfallGame(ShowBase):
             H["banner"].setAlphaScale(a)
         else:
             self.set_if_changed("banner", H["banner"], "")
+        # Balken
         H["stamina"]["frameSize"] = (0, 0.42 * clamp(self.stamina / 100.0), -0.006, 0.006)
         H["stamina"]["frameColor"] = (0.3, 0.85, 1, 1) if self.can_sprint else (1.0, 0.45, 0.35, 1)
         cd = clamp(1.0 - (self.scan_ready_at - self.now) / self.SCAN_COOLDOWN)
@@ -2648,18 +2570,15 @@ class AetherfallGame(ShowBase):
         if self.mode == "playing" and self.on_ground:
             self.vertical_speed = 8.5
             self.on_ground = False
-            self.play_sfx("jump")
 
     def scan(self):
         if self.mode != "playing":
             return
         if self.now < self.scan_ready_at:
             self.show_banner("Scanner lädt noch ...", 1.5)
-            self.play_sfx("locked")
             return
         self.scan_until = self.now + 5.0
         self.scan_ready_at = self.now + self.SCAN_COOLDOWN
-        self.play_sfx("scan")
         p = self.player_pos
         self.spawn_pulse(self.world_root, (p.x, p.y, p.z + 0.5), (0.3, 0.9, 1.0, 0.7), 70, 1.8, overlay=True)
         self.show_banner("SCANNER-IMPULS  -  Signale aufgespürt.", 3.0)
@@ -2726,14 +2645,7 @@ class AetherfallGame(ShowBase):
             if d2 < lim * lim and d2 > 1e-8:
                 d = math.sqrt(d2)
                 nx, ny = ox + ddx / d * lim, oy + ddy / d * lim
-        distance_moved = math.hypot(nx - px, ny - py)
-        self.player_distance += distance_moved
-        if self.on_ground and distance_moved > 0.001:
-            self.footstep_accum += distance_moved
-            step_distance = 4.7 if not sprinting else 5.2
-            if self.footstep_accum >= step_distance:
-                self.footstep_accum = 0.0
-                self.play_sfx("footstep", volume_mul=0.42)
+        self.player_distance += math.hypot(nx - px, ny - py)
         self.player_pos.x, self.player_pos.y = nx, ny
         ground = self.terrain_height(nx, ny)
         if not self.on_ground:
@@ -2747,6 +2659,7 @@ class AetherfallGame(ShowBase):
                 self.on_ground = True
         else:
             self.player_pos.z = ground
+        # Kamera: Kopfwippen, Neigung, Landungs-Ruck, Sprint-FOV
         moving_speed = math.hypot(self.vel_x, self.vel_y)
         if self.on_ground:
             self.bob_phase += moving_speed * dt * 0.55
@@ -2803,13 +2716,11 @@ class AetherfallGame(ShowBase):
         target = self.nearest_target()
         if not target or target[3] > 6.5:
             self.show_banner("Kein Signal in Reichweite.", 1.8)
-            self.play_sfx("locked")
             return
         name, kind, data, dist = target
         green = (0.30, 1.0, 0.75, 1)
         if kind == "relay":
             self.activated_relays.add(data["id"])
-            self.play_sfx("relay")
             start = data["color"]
             data["color"] = green
 
@@ -2824,7 +2735,6 @@ class AetherfallGame(ShowBase):
             self.save_game(silent=True)
         elif kind == "shard":
             self.collected_shards.add(data["id"])
-            self.play_sfx("shard")
             root = data["root"]
             z0 = root.getZ()
             self.spawn_pulse(self.world_root, data["pos"] + Vec3(0, 0, 0.6), (0.3, 0.85, 1.0, 0.85), 15, 1.6)
@@ -2845,12 +2755,10 @@ class AetherfallGame(ShowBase):
             self.save_game(silent=True)
         elif kind == "portal":
             if self.portal_unlocked:
-                self.play_sfx("portal_open")
                 self.flash((1.0, 0.9, 0.7), 1.0)
                 self.transition(self.show_victory, out_speed=1.2, in_speed=1.0)
                 self.mode = "ending"
             else:
-                self.play_sfx("locked")
                 mr = self.REQUIRED_RELAYS - len(self.activated_relays)
                 ms = self.REQUIRED_SHARDS - len(self.collected_shards)
                 self.show_banner("TOR VERSIEGELT  -  Noch %d Relais und %d Erinnerungen." % (mr, ms), 3.2)
@@ -2860,7 +2768,6 @@ class AetherfallGame(ShowBase):
         self.unlock_mouse()
         self.clear_ui()
         self.mode = "victory"
-        self.play_sfx("mission_clear", volume_mul=0.90)
         self.add_side_panel()
         L = self.a2dLeftCenter
         mins, secs = int(self.play_time // 60), int(self.play_time % 60)
@@ -2911,6 +2818,7 @@ class AetherfallGame(ShowBase):
             if k >= 1.0:
                 self.destroy_intro_nodes()
         self.update_fx()
+        self.update_audio(dt)
         return task.cont
 
     # ===================================================================
@@ -2932,7 +2840,6 @@ class AetherfallGame(ShowBase):
             with open(self.SAVE_PATH, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, indent=2)
             if not silent:
-                self.play_sfx("save")
                 self.show_banner("SPIELSTAND GESPEICHERT.", 2.2)
         except OSError as error:
             print("Speichern fehlgeschlagen:", error)
@@ -2942,11 +2849,6 @@ class AetherfallGame(ShowBase):
     def user_exit(self):
         if self.mode in ("playing", "paused"):
             self.save_game(silent=True)
-        self.stop_music()
-        try:
-            self._audio_tmpdir.cleanup()
-        except Exception:
-            pass
         self.userExit()
 
 
