@@ -1,6 +1,6 @@
 # AETHERFALL: Das Flüstern des Waldes
 
-AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.4 rebuilds the forest presentation and exploration loop: follow the new Dämmerhain brook, discover three hidden landmarks, trace four echoes, master three rune sequences and restore the Heart Tree.
+AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.5 expands the living forest with two explorable caves, roaming wildlife, rune-mechanism puzzles and three Echosucher-only hidden caches.
 
 ## Start the game
 
@@ -22,6 +22,11 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 - Bring each region's echoes to its Resonance Shrine. The shrines no longer require piles of gathered materials.
 - Each shrine starts a rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences grow from three to four to five symbols.
 - Discover three hand-crafted Dämmerhain landmarks: Mondquell, Wurzelbogen and Flüsterlichtung. Each has its own artwork, short lore reveal and a small seed reward.
+- Enter the Wurzelgrotte in Dämmerhain and the Halle der Echos in Moosruinen. Each cave is a separate explorable room with glowing minerals, four rune stones, a readable wall clue and a sealed reward chest.
+- Solve cave mechanisms by activating the runes in the exact order described by the inscription. A wrong rune resets that cave's sequence; the completed mechanism unlocks its chest.
+- Find deer, foxes, rabbits, birds and moths roaming the three regions. Their idle movement is independent, and they flee when the explorer comes close.
+- Use Q, the Echosucher, to reveal three hidden caches across the regions. Each cache gives one light seed and one herb; cache discoveries are saved.
+- The Atlas and minimap mark cave entrances, discovered cave names and revealed/collected hidden caches. The journal and six-page tutorial explain the new exploration loop.
 - Explore the new Dämmerhain brook, wildflower clearings, ferns, mushrooms, fallen leaves and drifting canopy particles.
 - Moosruinen and Nebelsee now have their own ground dressing too: moss/lichen and ruin spores in the ruins, reeds/pebbles and slow shoreline fog at the lake.
 - The full map now has a subtle camera look-ahead that responds to player movement.
@@ -38,7 +43,7 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 - New studio ident: **NORTHSTAR INTERACTIVE** appears in a large animated logo reveal with an original cinematic intro theme before the AETHERFALL title.
 - Expanded topographic Atlas with both waterways, region names, footpaths, shrine/NPC/landmark markers, player direction, discovery progress and selectable points of interest.
 - The in-game minimap now follows the same river and route layout.
-- Five-page onboarding explains the story, echo scanner, rune trials, Atlas and optional discoveries.
+- Six-page onboarding explains the story, echo scanner, rune trials, Atlas, optional discoveries, caves, animals and hidden caches.
 - Rune-trial screen with four distinct symbols, sequence playback, keyboard and mouse input, and retry after a mistake.
 - Visible character faces and large NPC dialogue panels with portraits.
 - Soft landmark lighting, glowing echo crystals and temporary scanner reveals.
@@ -55,8 +60,8 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 |---|---|
 | WASD / arrow keys | Move |
 | Shift | Sprint |
-| Q | Echosucher: reveal hidden echoes briefly |
-| E | Gather, talk, discover landmarks or start a shrine trial |
+| Q | Echosucher: reveal hidden echoes and hidden caches briefly |
+| E | Gather, talk, discover landmarks, enter caves or interact with runes and chests |
 | Arrow keys | Repeat the rune sequence during shrine trials |
 | Tab | Inventory |
 | M | Open the Atlas |
@@ -68,17 +73,17 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 | F11 | Toggle fullscreen / windowed mode |
 | Mouse | Click menu, pause and tutorial buttons; drag audio sliders |
 
-The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second cooldown). At a shrine, press **E** after finding the required regional echoes. Memorise the lit rune sequence and repeat it with the arrow keys or mouse. **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
+The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second cooldown). It also reveals three hidden caches. In caves, use WASD/arrows to move; press **E** near each rune, the chest or the exit. Read the wall inscription to learn the correct rune order. Animals roam independently and flee when approached. At a shrine, press **E** after finding the required regional echoes. Memorise the lit rune sequence and repeat it with the arrow keys or mouse. **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
 
 ## Saves
 
-- Game progress: `~/.aetherfall_reforged.json` (version 8)
+- Game progress: `~/.aetherfall_reforged.json` (version 9)
 - Settings: `~/.aetherfall_settings.json`
 
-The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.4 saves store completed trials, echo progress and discovered landmarks as version 8. Existing version 7 saves keep their echoes, shrines and supplies; landmark discoveries start fresh.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.5 saves store completed trials, echo progress, landmarks, cave discoveries/solutions/rewards and hidden cache discoveries as version 9. Existing version 8 saves keep all 4.4 progress; new cave and cache discoveries start fresh.
 
 ## Automated checks and status
 
-GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark markers, tutorial, NPC dialogue, Echosucher, echo placement, rune-trial playback and input, movement easing, landmark discovery/save persistence, migration and final unlock.
+GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark/cave markers, tutorial, NPC dialogue, Echosucher, echo placement, shrine rune trials, cave entry/exit and rendering, cave rune puzzles/chest rewards, roaming/fleeing animal logic, hidden cache reveal/rewards/save persistence, movement easing, migration and final unlock.
 
 This is a new playable foundation, not yet a finished commercial/Steam release. It still needs a real playtest on the target Ubuntu PC, visual tuning on the actual display, and confirmation that the selected Linux audio output is audible.
