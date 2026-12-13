@@ -1,6 +1,6 @@
 # AETHERFALL: THE LAST SIGNAL — Reforged 2D
 
-**Version 3.0.0** · Python 3 · pygame-ce · 2D top-down exploration adventure
+**Version 3.5.0** · Python 3 · pygame-ce · cinematic top-down 2D exploration adventure
 
 ## Install on Ubuntu
 
@@ -13,6 +13,8 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-aetherfall.txt
 python AETHERFALL.py
 ```
+
+The game now starts in **fullscreen mode** automatically. Press **F11** to switch between fullscreen and a resizable window.
 
 If you use Thonny, select the Python interpreter inside this project's `.venv` and install `pygame-ce` into that environment. Keep the `assets` folder next to `AETHERFALL.py`.
 
@@ -31,7 +33,7 @@ If you use Thonny, select the Python interpreter inside this project's `.venv` a
 | F3 | FPS counter |
 | T | Toggle tutorial |
 | ESC | Pause / close panel |
-| F11 | Fullscreen |
+| F11 | Toggle fullscreen / windowed mode |
 | Settings: arrow keys | Change volume |
 | Settings: M | Mute / unmute |
 | Settings: T | Toggle tutorial |
@@ -39,6 +41,10 @@ If you use Thonny, select the Python interpreter inside this project's `.venv` a
 ## Expedition
 
 Explore three connected regions — the Luminous Forest, Sunken City and Ashen Plain. Restore six signal beacons, recover eight memory fragments and then return to the portal in the east. Meet three characters and piece together the story through environmental clues and archived memories. There is no combat: the focus is exploration, discovery and atmosphere.
+
+## Visual presentation
+
+The 3.5 rebuild adds a larger-resolution fullscreen presentation, layered biome terrain, hand-drawn environmental props, animated expedition characters, luminous signal structures, floating memory fragments, cached light effects, ambient fireflies, a live minimap and a drawn world map. Interface panels adapt to the current display size. The art is rendered procedurally by the game and does not require external graphics downloads.
 
 ## Audio and accessibility
 
@@ -57,4 +63,4 @@ GitHub Actions runs a Python syntax check and a headless smoke test on pushes to
 
 ## Current scope
 
-This is a substantial playable 2D rebuild, not yet a finished commercial/Steam release. It still needs hands-on visual/audio playtesting, original character/environment animation, more story content and packaging work before release.
+This is a more developed playable 2D rebuild, but it is not yet a finished commercial/Steam release. It still needs hands-on testing on the target PC, deeper animation and story work, audio balancing and release packaging.
