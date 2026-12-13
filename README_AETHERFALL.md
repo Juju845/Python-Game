@@ -1,33 +1,60 @@
 # AETHERFALL: THE LAST SIGNAL — Reforged 2D
 
-Version 3.0.0 · Python + pygame-ce · Top-down exploration adventure
+**Version 3.0.0** · Python 3 · pygame-ce · 2D top-down exploration adventure
 
-## Ubuntu setup
-1. Open a terminal in the project folder.
-2. Run: python3 -m pip install --user pygame-ce
-3. Run: python3 AETHERFALL.py
+## Install on Ubuntu
 
-If using a virtual environment, activate it first and install pygame-ce there.
+Open a terminal in the project directory:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-aetherfall.txt
+python AETHERFALL.py
+```
+
+If you use Thonny, select the Python interpreter inside this project's `.venv` and install `pygame-ce` into that environment. Keep the `assets` folder next to `AETHERFALL.py`.
 
 ## Controls
-- WASD / arrow keys: move
-- Shift: sprint and regenerate stamina
-- E: interact with beacons, memory fragments and characters
-- Q: pulse scanner
-- Tab: expedition log
-- M: map
-- J: archive
-- F5: save
-- F3: FPS counter
-- ESC: pause / close panels
-- F11: fullscreen
-- In settings: arrow keys change volume, M mutes audio
 
-## Game
-Explore three connected biomes, restore six energy beacons, discover eight memory fragments and reach the portal at the far east. The game focuses on exploration, environmental storytelling and discovery rather than combat. Progress is saved automatically and after major discoveries.
+| Key | Action |
+|---|---|
+| WASD / arrow keys | Move |
+| Shift | Sprint |
+| E | Interact |
+| Q | Pulse scanner |
+| Tab | Expedition log |
+| M | World overview |
+| J | Memory archive |
+| F5 | Save |
+| F3 | FPS counter |
+| T | Toggle tutorial |
+| ESC | Pause / close panel |
+| F11 | Fullscreen |
+| Settings: arrow keys | Change volume |
+| Settings: M | Mute / unmute |
+| Settings: T | Toggle tutorial |
 
-## Audio
-Existing CC0 audio assets in assets/audio are used when present. If the mixer or audio device cannot initialize, the game continues silently. See AUDIO_CREDITS.md.
+## Expedition
 
-## Save
-Stored locally at ~/.aetherfall_reforged.json.
+Explore three connected regions — the Luminous Forest, Sunken City and Ashen Plain. Restore six signal beacons, recover eight memory fragments and then return to the portal in the east. Meet three characters and piece together the story through environmental clues and archived memories. There is no combat: the focus is exploration, discovery and atmosphere.
+
+## Audio and accessibility
+
+The game uses the repository's credited audio assets in `assets/audio`. If audio hardware or a codec is unavailable, the game still runs silently. Volume, mute, tutorial and FPS preferences are stored separately. See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
+
+## Saves
+
+- Game progress: `~/.aetherfall_reforged.json`
+- Settings: `~/.aetherfall_settings.json`
+
+Saves are written atomically and automatically after discoveries and periodically during play.
+
+## Automated checks
+
+GitHub Actions runs a Python syntax check and a headless smoke test on pushes to the development branch. This verifies startup, drawing, a beacon interaction, saving/loading and the final objective flow. It does not replace testing on a real desktop with real audio hardware.
+
+## Current scope
+
+This is a substantial playable 2D rebuild, not yet a finished commercial/Steam release. It still needs hands-on visual/audio playtesting, original character/environment animation, more story content and packaging work before release.
