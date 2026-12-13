@@ -1,4 +1,4 @@
-"""Headless smoke test for AETHERFALL 4.0."""
+"""Headless smoke test for AETHERFALL 4.2."""
 import os
 import tempfile
 import sys
@@ -17,6 +17,7 @@ from AETHERFALL import Game
 game = Game()
 assert len(game.beacons) == 3
 assert len(game.gather_nodes) >= 30
+assert sum(node["type"] == "echo" for node in game.gather_nodes) == 4
 assert set(game.resources) == {"wood", "stone", "herb", "seed"}
 assert hasattr(game.audio, "set_music_volume")
 assert hasattr(game.audio, "set_sfx_volume")
@@ -40,6 +41,20 @@ game.render()
 game.click_tutorial(game.tutorial_widgets["skip"].center)
 assert game.state == "playing"
 
+# The NPC now opens a readable dialogue panel instead of a tiny status line.
+game.state = "playing"
+game.player["x"], game.player["y"] = game.npcs[0]["pos"]
+game.interact()
+assert game.state == "dialogue"
+game.render()
+game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE))
+assert game.state == "playing"
+
+# Verify the Echosucher reveals hidden memories for a limited time.
+game.scan()
+assert game.scan_t == 6.0
+game.render()
+
 # Verify separate audio slider values and settings persistence.
 game.state = "settings"
 game.render()
@@ -50,19 +65,25 @@ assert game.audio.sfx_volume < 0.1
 game.save_settings()
 
 # Gather a material and verify resource progression is saved.
-node = game.gather_nodes[0]
+node = next(item for item in game.gather_nodes if item["type"] == "wood")
 game.player["x"], game.player["y"] = node["pos"]
 game.interact()
 assert node["id"] in game.collected
-assert game.resources[node["type"]] == 1
+assert game.resources["wood"] == 1
+
+echo_node = next(item for item in game.gather_nodes if item["type"] == "echo")
+game.player["x"], game.player["y"] = echo_node["pos"]
+game.interact()
+assert echo_node["id"] in game.echoes
 game.save(quiet=True)
 game.load(quiet=True)
 assert node["id"] in game.collected
-assert game.resources[node["type"]] == 1
+assert echo_node["id"] in game.echoes
+assert game.resources["wood"] == 1
 
 # Repair a shrine after supplying its materials.
 game.player["x"], game.player["y"] = game.beacons[0]["pos"]
-game.resources.update({"wood": 2, "stone": 1, "herb": 1, "seed": 0})
+game.resources.update({"wood": 3, "stone": 2, "herb": 1, "seed": 0})
 game.interact()
 assert 0 in game.activated
 game.save(quiet=True)
@@ -71,6 +92,7 @@ assert 0 in game.activated
 
 # The final tree only opens after all three shrines are restored.
 game.activated = {0, 1, 2}
+game.echoes = {node["id"] for node in game.gather_nodes if node["type"] == "echo"}
 game.player["x"], game.player["y"] = (3100, 1150)
 game.interact()
 assert game.state == "victory"
@@ -85,4 +107,4 @@ game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_h))
 assert game.state == "playing"
 
 pygame.quit()
-print("AETHERFALL 4.0 smoke test: OK")
+print("AETHERFALL 4.2 smoke test: OK")
