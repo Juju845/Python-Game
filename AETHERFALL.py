@@ -20,11 +20,11 @@ SAVE = Path.home() / ".aetherfall_reforged.json"
 SETTINGS = Path.home() / ".aetherfall_settings.json"
 
 C = {
-    "bg": (5, 10, 21), "panel": (7, 19, 34), "panel2": (12, 31, 49),
-    "white": (229, 243, 250), "muted": (123, 153, 171),
-    "cyan": (82, 226, 255), "mint": (110, 246, 194),
-    "gold": (255, 202, 119), "pink": (212, 139, 255),
-    "line": (42, 91, 116), "dark": (3, 8, 16)
+    "bg": (8, 17, 10), "panel": (15, 29, 18), "panel2": (27, 45, 28),
+    "white": (238, 236, 208), "muted": (174, 180, 145),
+    "cyan": (164, 183, 118), "mint": (138, 171, 106),
+    "gold": (220, 196, 132), "pink": (180, 141, 130),
+    "line": (105, 127, 81), "dark": (4, 10, 5)
 }
 
 ZONES = [
@@ -352,17 +352,25 @@ class Game:
         x, y, w, h = [int(v) for v in rect]
         if w <= 0 or h <= 0:
             return
+        radius = max(8, int(13 * self.ui_scale))
         layer = rgba_surface((w, h))
         pygame.draw.rect(layer, (*C["panel"], alpha), (0, 0, w, h),
-                         border_radius=max(8, int(13 * self.ui_scale)))
-        pygame.draw.rect(layer, (*C["line"], min(255, alpha + 15)),
+                         border_radius=radius)
+        border = accent if accent else C["line"]
+        pygame.draw.rect(layer, (*border, min(255, alpha + 15)),
                          (0, 0, w, h), max(1, int(self.ui_scale)),
-                         border_radius=max(8, int(13 * self.ui_scale)))
+                         border_radius=radius)
+        inset = max(5, int(7 * self.ui_scale))
+        pygame.draw.rect(layer, (104, 119, 76, min(155, alpha)),
+                         (inset, inset, max(1, w - inset * 2), max(1, h - inset * 2)),
+                         1, border_radius=max(5, radius - 4))
+        pygame.draw.line(layer, (183, 179, 125, min(160, alpha)),
+                         (radius, 2), (max(radius + 1, w - radius), 2), 1)
         if accent:
-            pygame.draw.rect(layer, (*accent, 230), (0, 0, max(3, int(4 * self.ui_scale)), h),
+            pygame.draw.rect(layer, (*accent, 235),
+                             (0, 0, max(3, int(4 * self.ui_scale)), h),
                              border_radius=4)
         self.screen.blit(layer, (x, y))
-
     def make_glows(self):
         # Persistent radial light textures were removed with the old scanner UI.
         self.glows = {}
@@ -506,10 +514,10 @@ class Game:
             self.crystal_sprites.append(crystal)
 
         self.person_sprites={}
-        outfits={"player":((48,108,119),(31,48,52)),
-                 "echo":((69,139,111),(29,48,39)),
-                 "archivist":((86,116,157),(42,49,72)),
-                 "warden":((144,91,61),(55,39,34))}
+        outfits={"player":((78,119,76),(62,49,34)),
+                 "echo":((91,139,87),(38,55,35)),
+                 "archivist":((126,143,93),(63,67,48)),
+                 "warden":((148,105,66),(58,45,31))}
         for name,(coat,pack) in outfits.items():
             frames=[]
             for frame in range(3):
@@ -529,7 +537,9 @@ class Game:
                 pygame.draw.circle(sprite,(211,181,149),(49,50+bob),4)
                 pygame.draw.circle(sprite,(220,190,159),(29,20+bob),12)
                 pygame.draw.arc(sprite,(39,43,45),(17,8+bob,24,24),.05,3.12,6)
-                pygame.draw.line(sprite,(111,219,218),(32,19+bob),(40,20+bob),3)
+                pygame.draw.line(sprite,(191,184,139),(32,19+bob),(40,20+bob),3)
+                pygame.draw.line(sprite,(205,195,146),(21,34+bob),(37,48+bob),2)
+                pygame.draw.rect(sprite,(125,88,52),(18,51+bob,22,5),border_radius=2)
                 frames.append(sprite)
             self.person_sprites[name]=frames
         self.menu_vignette=None
@@ -1060,31 +1070,39 @@ class Game:
         self.text(self.screen, "LEERTASTE  ·  WEITER",
                   (cx, int(h * .88)), 10, (220, 224, 194), "midtop")
     def draw_ground(self):
-        surface=self.screen;w,h=surface.get_size();cx,cy=self.camera
-        surface.fill((13,29,25));tile=self.tile_size
-        x0=max(0,int(cx//tile));y0=max(0,int(cy//tile))
-        x1=min(self.terrain_cols,int((cx+w)//tile)+2)
-        y1=min(self.terrain_rows,int((cy+h)//tile)+2)
-        for ty in range(y0,y1):
-            for tx in range(x0,x1):
-                kind=self.terrain_grid[ty][tx]
-                sprite=self.tile_sprites[kind][self.terrain_variants[ty][tx]]
-                surface.blit(sprite,(tx*tile-int(cx),ty*tile-int(cy)))
-        for index in range(22):
-            wx=(index*193+int(self.elapsed*11))%WORLD[0]
-            wy=(index*317+int(math.sin(self.elapsed*.3+index)*36))%WORLD[1]
-            sx,sy=int(wx-cx),int(wy-cy)
-            if 0<=sx<w and 0<=sy<h:
-                zone=0 if wx<1080 else 1 if wx<2140 else 2
-                if zone==0:pygame.draw.circle(surface,(125,173,96),(sx,sy),1)
-                elif zone==1:pygame.draw.arc(surface,(104,169,174),(sx-5,sy-3,13,7),.2,2.6,1)
-                else:pygame.draw.circle(surface,(165,122,90),(sx,sy),1)
-        for boundary,colour in ((1080,(126,172,118)),(2140,(149,144,111))):
-            bx=int(boundary-cx)
-            if -2<=bx<=w+2:
-                pygame.draw.line(surface,(30,55,48),(bx,0),(bx,h),4)
-                pygame.draw.line(surface,colour,(bx+2,0),(bx+2,h),1)
+        surface = self.screen
+        w, h = surface.get_size()
+        cx, cy = self.camera
+        surface.fill((13, 29, 21))
+        tile = self.tile_size
+        x0 = max(0, int(cx // tile))
+        y0 = max(0, int(cy // tile))
+        x1 = min(self.terrain_cols, int((cx + w) // tile) + 2)
+        y1 = min(self.terrain_rows, int((cy + h) // tile) + 2)
+        for ty in range(y0, y1):
+            for tx in range(x0, x1):
+                kind = self.terrain_grid[ty][tx]
+                sprite = self.tile_sprites[kind][self.terrain_variants[ty][tx]]
+                surface.blit(sprite, (tx * tile - int(cx), ty * tile - int(cy)))
 
+        # Small natural details break up the tile pattern without drawing grid lines.
+        for index in range(58):
+            wx = (index * 193 + 71) % WORLD[0]
+            wy = (index * 317 + 43) % WORLD[1]
+            sx, sy = int(wx - cx), int(wy - cy)
+            if 0 <= sx < w and 0 <= sy < h:
+                zone = 0 if wx < 1080 else 1 if wx < 2140 else 2
+                sway = int(math.sin(self.elapsed * .7 + index) * 2)
+                if zone == 0:
+                    pygame.draw.line(surface, (111, 151, 77), (sx, sy + 3),
+                                     (sx - 2 + sway, sy - 3), 1)
+                elif zone == 1:
+                    pygame.draw.ellipse(surface, (105, 126, 78), (sx - 3, sy - 1, 7, 3))
+                    if index % 4 == 0:
+                        pygame.draw.circle(surface, (181, 166, 120), (sx + 3, sy - 2), 1)
+                else:
+                    pygame.draw.line(surface, (115, 150, 126), (sx - 3, sy),
+                                     (sx + 4, sy + 1), 1)
     def draw_obstacle(self,item):
         rect=item["rect"];cx,cy=self.camera
         x=int(rect.centerx-cx);ground=int(rect.bottom-cy+item["size"]*.22)
