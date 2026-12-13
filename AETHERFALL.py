@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import array
 import math
 import random
 from pathlib import Path
 
 import pygame
 
-TITLE = "AETHERFALL: THE LAST SIGNAL"
-VERSION = "3.6.0"
+TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
+VERSION = "4.0.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
@@ -27,17 +28,16 @@ C = {
 }
 
 ZONES = [
-    {"name": "LEUCHTWÄLDER", "x": 0, "w": 1080,
-     "floor": (14, 37, 43), "deep": (10, 28, 35),
-     "accent": (83, 239, 191)},
-    {"name": "VERSUNKENE STADT", "x": 1080, "w": 1060,
-     "floor": (15, 30, 48), "deep": (9, 21, 39),
-     "accent": (103, 194, 255)},
-    {"name": "ASCHEEBENE", "x": 2140, "w": 1060,
-     "floor": (46, 34, 32), "deep": (30, 23, 26),
-     "accent": (255, 181, 111)}
+    {"name": "DÄMMERHAIN", "x": 0, "w": 1080,
+     "floor": (44, 75, 43), "deep": (24, 48, 34),
+     "accent": (151, 185, 103)},
+    {"name": "MOOSRUINEN", "x": 1080, "w": 1060,
+     "floor": (57, 78, 57), "deep": (31, 51, 43),
+     "accent": (175, 181, 119)},
+    {"name": "NEBELSEE", "x": 2140, "w": 1060,
+     "floor": (48, 77, 73), "deep": (27, 49, 49),
+     "accent": (149, 183, 162)}
 ]
-
 
 def clamp(value, low, high):
     return max(low, min(high, value))
@@ -52,67 +52,158 @@ def rgba_surface(size):
 
 
 class Audio:
+    """Robust mixer wrapper with independent music/effects levels and a fallback score."""
     def __init__(self):
         self.ok = False
+        self.error = ""
         self.muted = False
-        self.volume = 0.58
+        self.music_volume = 0.48
+        self.sfx_volume = 0.72
         self.sounds = {}
+        self.music_source = "kein Audiogerät"
+        self.music_channel = None
+        self.generated_music = None
+        self.test_sound = None
         try:
-            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
-            self.ok = True
-            names = ("button1", "on", "complete", "beep_02", "terminal_se",
-                     "mission_clear_se", "shield_regen_se",
-                     "footstep00", "footstep02", "footstep06", "footstep09")
-            for name in names:
-                folders = ("footsteps",) if name.startswith("footstep") else ("sfx",)
-                extensions = (".ogg", ".wav")
-                for folder in folders:
-                    for ext in extensions:
-                        path = AUDIO / folder / (name + ext)
-                        if path.exists():
-                            try:
-                                self.sounds[name] = pygame.mixer.Sound(str(path))
-                                break
-                            except pygame.error:
-                                pass
-                    if name in self.sounds:
-                        break
-            music = AUDIO / "music" / "sector.mp3"
-            if music.exists():
-                try:
-                    pygame.mixer.music.load(str(music))
-                    pygame.mixer.music.set_volume(self.volume * 0.38)
-                    pygame.mixer.music.play(-1)
-                except pygame.error:
-                    pass
-        except pygame.error:
+            if pygame.mixer.get_init() is None:
+                pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+            self.ok = pygame.mixer.get_init() is not None
+            if not self.ok:
+                raise pygame.error("Mixer konnte nicht gestartet werden")
+            pygame.mixer.set_num_channels(16)
+            self.test_sound = self._make_test_tone()
+            self._load_effects()
+            self._start_music()
+            self.apply_volumes()
+        except pygame.error as exc:
             self.ok = False
+            self.error = str(exc)
+            self.music_source = "Audio nicht verfügbar"
+
+    @property
+    def volume(self):
+        return self.sfx_volume
+
+    @volume.setter
+    def volume(self, value):
+        self.set_sfx_volume(value)
+
+    @property
+    def status(self):
+        if not self.ok:
+            return "Audio nicht verfügbar: " + (self.error or "Mixer-Initialisierung fehlgeschlagen")
+        return "Audio aktiv · Musik: " + self.music_source
+
+    def _load_effects(self):
+        names = ("button1", "on", "complete", "beep_02", "terminal_se",
+                 "mission_clear_se", "shield_regen_se",
+                 "footstep00", "footstep02", "footstep06", "footstep09")
+        for name in names:
+            folders = ("footsteps",) if name.startswith("footstep") else ("sfx",)
+            for folder in folders:
+                for ext in (".ogg", ".wav"):
+                    path = AUDIO / folder / (name + ext)
+                    if path.exists():
+                        try:
+                            self.sounds[name] = pygame.mixer.Sound(str(path))
+                            break
+                        except pygame.error as exc:
+                            self.error = str(exc)
+                if name in self.sounds:
+                    break
+
+    def _make_test_tone(self):
+        rate = 22050
+        samples = array.array("h")
+        count = int(rate * 0.42)
+        for i in range(count):
+            t = i / rate
+            env = (1.0 - i / count) ** 2.2
+            wave = math.sin(math.tau * 392 * t) * 0.58 + math.sin(math.tau * 494 * t) * 0.42
+            value = int(5200 * env * wave)
+            samples.extend((value, value))
+        return pygame.mixer.Sound(buffer=samples.tobytes())
+
+    def _make_ambient_music(self):
+        rate = 22050
+        duration = 12.0
+        samples = array.array("h")
+        count = int(rate * duration)
+        for i in range(count):
+            t = i / rate
+            swell = 0.68 + 0.17 * math.sin(math.tau * t / duration)
+            pad = (0.50 * math.sin(math.tau * 82 * t) +
+                   0.32 * math.sin(math.tau * 110 * t) +
+                   0.20 * math.sin(math.tau * 165 * t) +
+                   0.11 * math.sin(math.tau * 220 * t))
+            value = int(2350 * swell * pad)
+            samples.extend((value, value))
+        return pygame.mixer.Sound(buffer=samples.tobytes())
+
+    def _start_music(self):
+        music = AUDIO / "music" / "sector.mp3"
+        if music.exists():
+            try:
+                pygame.mixer.music.load(str(music))
+                pygame.mixer.music.set_volume(self.music_volume)
+                pygame.mixer.music.play(-1)
+                self.music_source = "sector.mp3"
+                return
+            except pygame.error as exc:
+                self.error = str(exc)
+        try:
+            self.generated_music = self._make_ambient_music()
+            self.music_channel = pygame.mixer.Channel(0)
+            self.music_channel.play(self.generated_music, loops=-1)
+            self.music_source = "Wald-Ambience (Fallback)"
+        except pygame.error as exc:
+            self.error = str(exc)
+            self.music_source = "keine Musikdatei abspielbar"
+
+    def apply_volumes(self):
+        if not self.ok:
+            return
+        try:
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.music_volume)
+            if self.music_channel:
+                self.music_channel.set_volume(0.0 if self.muted else self.music_volume)
+        except pygame.error:
+            pass
 
     def play(self, name):
-        if self.ok and not self.muted and name in self.sounds:
+        if not self.ok or self.muted:
+            return
+        sound = self.sounds.get(name)
+        if sound:
             try:
-                sound = self.sounds[name]
-                sound.set_volume(self.volume)
+                sound.set_volume(self.sfx_volume)
                 sound.play()
             except pygame.error:
                 pass
 
+    def set_music_volume(self, value):
+        self.music_volume = clamp(float(value), 0.0, 1.0)
+        self.apply_volumes()
+
+    def set_sfx_volume(self, value):
+        self.sfx_volume = clamp(float(value), 0.0, 1.0)
+
     def set_volume(self, value):
-        self.volume = clamp(float(value), 0.0, 1.0)
-        if self.ok:
-            try:
-                pygame.mixer.music.set_volume(0 if self.muted else self.volume * 0.38)
-            except pygame.error:
-                pass
+        """Compatibility alias for older settings files and tests."""
+        self.set_sfx_volume(value)
 
     def toggle(self):
         self.muted = not self.muted
-        if self.ok:
+        self.apply_volumes()
+
+    def test_tone(self):
+        if self.ok and not self.muted and self.test_sound:
             try:
-                pygame.mixer.music.set_volume(0 if self.muted else self.volume * 0.38)
+                channel = self.test_sound.play()
+                if channel:
+                    channel.set_volume(self.sfx_volume)
             except pygame.error:
                 pass
-
 
 class Particle:
     def __init__(self, x, y, colour, power=1.0):
@@ -146,6 +237,7 @@ class Particle:
 
 class Game:
     def __init__(self):
+        pygame.mixer.pre_init(44100, -16, 2, 512)
         pygame.init()
         self.windowed_size = (1600, 900)
         self.fullscreen = True
@@ -172,45 +264,30 @@ class Game:
         self.player = {"x": 500.0, "y": 1150.0, "stamina": 100.0,
                        "speed": 245.0, "walk": 0.0, "face": (1.0, 0.0)}
         self.beacons = [
-            {"id": 0, "name": "Wurzelkern", "pos": (440, 430), "zone": 0},
-            {"id": 1, "name": "Mooswarte", "pos": (820, 1770), "zone": 0},
-            {"id": 2, "name": "Tiefenarchiv", "pos": (1510, 580), "zone": 1},
-            {"id": 3, "name": "Himmelsantenne", "pos": (1960, 1770), "zone": 1},
-            {"id": 4, "name": "Sonnenreaktor", "pos": (2600, 620), "zone": 2},
-            {"id": 5, "name": "Echo-Turm", "pos": (2860, 1780), "zone": 2},
+            {"id": 0, "name": "Wurzelquelle", "pos": (620, 540), "zone": 0,
+             "cost": {"wood": 2, "stone": 1, "herb": 1, "seed": 0}},
+            {"id": 1, "name": "Mondhain-Schrein", "pos": (1560, 1540), "zone": 1,
+             "cost": {"wood": 2, "stone": 2, "herb": 1, "seed": 1}},
+            {"id": 2, "name": "Sonnenhain-Altar", "pos": (2580, 650), "zone": 2,
+             "cost": {"wood": 3, "stone": 2, "herb": 1, "seed": 1}},
         ]
-        self.memories = [
-            {"id": 0, "pos": (210, 850), "title": "Der erste Morgen",
-             "text": "Als die Sterne näher kamen, verstummten die Maschinen."},
-            {"id": 1, "pos": (760, 970), "title": "Eine leere Stadt",
-             "text": "Niemand ging fort. Die Stadt vergaß nur, wie man aufwacht."},
-            {"id": 2, "pos": (1240, 1260), "title": "Das Archiv",
-             "text": "Die Erinnerung wurde in Licht gespeichert, damit sie nicht vergeht."},
-            {"id": 3, "pos": (1850, 350), "title": "Die letzte Karte",
-             "text": "Jenseits der Asche liegt kein Ende. Nur eine Entscheidung."},
-            {"id": 4, "pos": (2320, 1120), "title": "Wärme",
-             "text": "Ein kleines Licht kann eine ganze Welt verändern."},
-            {"id": 5, "pos": (3020, 1020), "title": "Die Stimme",
-             "text": "Wenn du das hörst, ist das Signal bei dir angekommen."},
-            {"id": 6, "pos": (1130, 1960), "title": "Der Hüter",
-             "text": "Wir haben nicht auf Rettung gewartet. Wir haben sie vorbereitet."},
-            {"id": 7, "pos": (2710, 2030), "title": "Morgen",
-             "text": "Manchmal beginnt ein neuer Anfang mit einem einzigen Schritt."},
-        ]
+        self.memories = []
         self.npcs = [
-            {"pos": (590, 1290), "name": "ECHO",
-             "line": "Ich habe auf jemanden gewartet, der das Licht zurückbringt.",
+            {"pos": (500, 1310), "name": "MIRA",
+             "line": "Der Wald ist verstummt. Sammle Holz, Stein und Kräuter, um die Schreine zu erneuern.",
              "coat": (65, 155, 151), "hair": (36, 48, 62)},
-            {"pos": (1710, 1060), "name": "ARCHIVIST",
-             "line": "Jede Erinnerung ist ein Teil des Weges.",
+            {"pos": (1740, 1060), "name": "ELIAN",
+             "line": "Jeder Schrein braucht andere Gaben. Schau auf die Karte und suche an den Lichtungen.",
              "coat": (94, 116, 190), "hair": (55, 57, 78)},
-            {"pos": (2440, 1440), "name": "WÄCHTER",
-             "line": "Das letzte Tor öffnet sich nur mit allen sechs Signalen.",
+            {"pos": (2460, 1430), "name": "WALDHÜTER",
+             "line": "Wenn alle drei Schreine erwachen, öffnet sich der Weg zum Herzbaum im Osten.",
              "coat": (167, 104, 71), "hair": (47, 42, 42)},
         ]
         self.activated = set()
         self.collected = set()
         self.read = set()
+        self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
+        self.gather_nodes = []
         self.obstacles = []
         self.ground_marks = []
         self.ground_patches = []
@@ -231,6 +308,16 @@ class Game:
         self.footstep_t = 0.0
         self.autosave_timer = 0.0
         self.menu_camera = [0.0, 0.0]
+        self.menu_background = None
+        self.menu_background_cache = {}
+        self.menu_button_rects = {}
+        self.settings_widgets = {}
+        self.pause_widgets = {}
+        self.tutorial_widgets = {}
+        self.slider_drag = None
+        self.loading_t = 0.0
+        self.loading_action = "new"
+        self.tutorial_page = 0
         self.title_cache = {}
         self.scaled_sprite_cache = {}
         self.menu_vignette = None
@@ -307,15 +394,15 @@ class Game:
         self.tile_size=64
         self.tile_sprites={}
         tile_specs={
-            "grass":((69,119,62),(44,91,48),(133,163,83)),
-            "forest":((42,83,49),(25,59,38),(88,132,66)),
-            "path":((128,111,77),(91,78,59),(179,155,108)),
+            "grass":((68,112,59),(43,81,44),(125,151,79)),
+            "forest":((39,76,45),(23,53,35),(83,123,67)),
+            "path":((132,111,76),(91,78,57),(177,152,104)),
             "stone":((82,105,107),(48,69,74),(140,153,139)),
-            "wetstone":((48,84,89),(28,57,65),(95,140,139)),
+            "wetstone":((63,91,81),(39,67,61),(109,143,109)),
             "ash":((91,73,60),(60,52,48),(139,103,75)),
             "sand":((167,146,104),(117,103,77),(208,186,133)),
             "water":((21,73,88),(12,45,64),(82,151,156)),
-            "moss":((55,93,62),(32,68,47),(110,145,77))}
+            "moss":((58,91,54),(34,64,42),(112,145,78))}
         for kind,(base,shadow,light) in tile_specs.items():
             variants=[]
             for variant in range(5):
@@ -356,8 +443,6 @@ class Game:
                     for _ in range(6):
                         x,y=rng.randrange(6,51),rng.randrange(7,57)
                         pygame.draw.arc(tile,light,(x,y,13,6),.2,2.5,1)
-                pygame.draw.line(tile,light,(1,1),(62,1),1)
-                pygame.draw.line(tile,shadow,(1,63),(63,63),2)
                 variants.append(tile.convert_alpha())
             self.tile_sprites[kind]=variants
 
@@ -468,198 +553,257 @@ class Game:
         self.menu_vignette=None
 
     def build_terrain_map(self):
-        rng=random.Random(92026);tile=self.tile_size
-        self.terrain_cols=(WORLD[0]+tile-1)//tile
-        self.terrain_rows=(WORLD[1]+tile-1)//tile
-        terrain=[]
+        rng = random.Random(92026)
+        tile = self.tile_size
+        self.terrain_cols = (WORLD[0] + tile - 1) // tile
+        self.terrain_rows = (WORLD[1] + tile - 1) // tile
+        terrain = []
         for ty in range(self.terrain_rows):
-            row=[]
+            row = []
             for tx in range(self.terrain_cols):
-                wx=tx*tile+tile//2
-                zone=0 if wx<1080 else 1 if wx<2140 else 2
-                roll=rng.random()
-                if zone==0:kind="forest" if roll<.57 else "grass" if roll<.85 else "moss"
-                elif zone==1:kind="wetstone" if roll<.48 else "stone" if roll<.83 else "moss"
-                else:kind="ash" if roll<.60 else "sand" if roll<.83 else "stone"
+                wx = tx * tile + tile // 2
+                zone = 0 if wx < 1080 else 1 if wx < 2140 else 2
+                roll = rng.random()
+                if zone == 0:
+                    kind = "forest" if roll < .53 else "grass" if roll < .84 else "moss"
+                elif zone == 1:
+                    kind = "moss" if roll < .31 else "forest" if roll < .59 else "stone" if roll < .82 else "grass"
+                else:
+                    kind = "grass" if roll < .38 else "forest" if roll < .67 else "wetstone" if roll < .84 else "moss"
                 row.append(kind)
             terrain.append(row)
+
+        # A natural stream curves through the central valley; it no longer divides the map.
         for ty in range(self.terrain_rows):
-            y=ty*tile+tile//2
-            centre=1605+int(math.sin(y*.0042)*155)+int(math.sin(y*.011)*38)
+            y = ty * tile + tile // 2
+            centre = 1740 + int(math.sin(y * .0035) * 118) + int(math.sin(y * .009) * 28)
             for tx in range(self.terrain_cols):
-                x=tx*tile+tile//2
-                if 1080<=x<2140 and abs(x-centre)<92:
-                    terrain[ty][tx]="water"
-        route=[(500,1150),(440,430),(820,1770),(760,970),(1240,1260),
-               (1510,580),(1710,1060),(1960,1770),(2320,1120),(2600,620),
-               (2860,1780),(3100,1150)]
-        for a,b in zip(route,route[1:]):
-            steps=max(1,int(dist(a,b)/22))
-            for step in range(steps+1):
-                k=step/steps;tx=int((a[0]+(b[0]-a[0])*k)//tile);ty=int((a[1]+(b[1]-a[1])*k)//tile)
-                for oy in (-1,0,1):
-                    for ox in (-1,0,1):
-                        ix,iy=tx+ox,ty+oy
-                        if 0<=ix<self.terrain_cols and 0<=iy<self.terrain_rows:
-                            zone=0 if ix*tile<1080 else 1 if ix*tile<2140 else 2
-                            if zone==0:terrain[iy][ix]="path" if abs(ox)+abs(oy)<=1 else terrain[iy][ix]
-                            elif zone==1 and terrain[iy][ix]!="water":terrain[iy][ix]="stone"
-                            elif zone==2:terrain[iy][ix]="path" if abs(ox)+abs(oy)<=1 else terrain[iy][ix]
-        self.terrain_grid=terrain
-        self.terrain_variants=[[rng.randrange(5) for _ in range(self.terrain_cols)]
-                               for _ in range(self.terrain_rows)]
+                x = tx * tile + tile // 2
+                if 1120 <= x <= 2140 and abs(x - centre) < 38:
+                    terrain[ty][tx] = "water"
 
+        route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
+                 (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
+        for a, b in zip(route, route[1:]):
+            steps = max(1, int(dist(a, b) / 22))
+            for step in range(steps + 1):
+                k = step / steps
+                tx = int((a[0] + (b[0] - a[0]) * k) // tile)
+                ty = int((a[1] + (b[1] - a[1]) * k) // tile)
+                for oy in (-1, 0, 1):
+                    for ox in (-1, 0, 1):
+                        ix, iy = tx + ox, ty + oy
+                        if 0 <= ix < self.terrain_cols and 0 <= iy < self.terrain_rows:
+                            zone = 0 if ix * tile < 1080 else 1 if ix * tile < 2140 else 2
+                            if abs(ox) + abs(oy) <= 1:
+                                terrain[iy][ix] = "path" if zone != 1 else "moss" if terrain[iy][ix] != "water" else "path"
+        self.terrain_grid = terrain
+        self.terrain_variants = [[rng.randrange(5) for _ in range(self.terrain_cols)]
+                                 for _ in range(self.terrain_rows)]
     def make_world(self):
-        rng=random.Random(4407)
-        safe=[((500,1150),160)]
-        safe.extend((b["pos"],115) for b in self.beacons)
-        safe.extend((m["pos"],72) for m in self.memories)
-        safe.extend((n["pos"],86) for n in self.npcs)
-        for _ in range(525):
-            x=rng.randrange(65,WORLD[0]-65);y=rng.randrange(65,WORLD[1]-65)
-            if any(dist((x,y),pos)<radius for pos,radius in safe):
-                continue
-            size=rng.randrange(19,55)
-            zone=0 if x<1080 else 1 if x<2140 else 2
-            if zone==0:
-                kind=rng.choices(("tree","bush","rock","crystal"),weights=(63,16,14,7),k=1)[0]
-            elif zone==1:
-                kind=rng.choices(("tree","bush","rock","crystal","ruin"),weights=(17,12,18,12,41),k=1)[0]
-            else:
-                kind=rng.choices(("tree","rock","crystal","ruin"),weights=(9,39,25,27),k=1)[0]
-            self.obstacles.append({"rect":pygame.Rect(x-size,y-size,size*2,size*2),
-                                   "kind":kind,"size":size,"variant":rng.randrange(4),
-                                   "seed":rng.random()})
-        self.obstacles.sort(key=lambda item:item["rect"].bottom)
-        self.build_terrain_map()
-        for _ in range(130):
-            self.fireflies.append([rng.randrange(1080),rng.randrange(WORLD[1]),
-                                   rng.random()*math.tau,rng.uniform(.55,1.4)])
+        rng = random.Random(4407)
+        safe = [((500, 1150), 180), ((3100, 1150), 150)]
+        safe.extend((b["pos"], 145) for b in self.beacons)
+        safe.extend((n["pos"], 95) for n in self.npcs)
 
+        for _ in range(610):
+            x = rng.randrange(65, WORLD[0] - 65)
+            y = rng.randrange(65, WORLD[1] - 65)
+            if any(dist((x, y), pos) < radius for pos, radius in safe):
+                continue
+            size = rng.randrange(20, 58)
+            zone = 0 if x < 1080 else 1 if x < 2140 else 2
+            if zone == 0:
+                kind = rng.choices(("tree", "bush", "rock", "crystal"),
+                                   weights=(55, 25, 17, 3), k=1)[0]
+            elif zone == 1:
+                kind = rng.choices(("tree", "bush", "rock", "crystal", "ruin"),
+                                   weights=(36, 20, 18, 8, 18), k=1)[0]
+            else:
+                kind = rng.choices(("tree", "bush", "rock", "crystal", "ruin"),
+                                   weights=(47, 19, 20, 5, 9), k=1)[0]
+            self.obstacles.append({
+                "rect": pygame.Rect(x - size, y - size, size * 2, size * 2),
+                "kind": kind, "size": size, "variant": rng.randrange(4),
+                "seed": rng.random()
+            })
+        self.obstacles.sort(key=lambda item: item["rect"].bottom)
+        self.build_terrain_map()
+
+        # Collectible natural materials are spread across all three forest regions.
+        self.gather_nodes = []
+        material_counts = {"wood": 13, "stone": 11, "herb": 15, "seed": 7}
+        material_id = 0
+        for kind, count in material_counts.items():
+            for _ in range(count):
+                placed = False
+                for _attempt in range(260):
+                    zone = rng.randrange(3)
+                    left = (0, 1080, 2140)[zone] + 90
+                    right = (1080, 2140, 3110)[zone]
+                    x = rng.randrange(left, right)
+                    y = rng.randrange(100, WORLD[1] - 100)
+                    if any(dist((x, y), pos) < radius for pos, radius in safe):
+                        continue
+                    if any(dist((x, y), item["rect"].center) < item["size"] + 36
+                           for item in self.obstacles):
+                        continue
+                    self.gather_nodes.append({
+                        "id": material_id, "type": kind, "pos": (x, y),
+                        "variant": rng.randrange(3)
+                    })
+                    material_id += 1
+                    placed = True
+                    break
+                if not placed:
+                    continue
+
+        self.fireflies = []
+        for _ in range(90):
+            self.fireflies.append([rng.randrange(WORLD[0]), rng.randrange(WORLD[1]),
+                                   rng.random() * math.tau, rng.uniform(.25, .65)])
     def notice(self, message, duration=3.0):
         self.banner = message
         self.banner_t = duration
 
     def save_settings(self):
-        data = {"volume": self.audio.volume, "muted": self.audio.muted,
-                "tutorial": self.tutorial, "show_fps": self.show_fps,
-                "fullscreen": self.fullscreen}
+        data = {
+            "music_volume": self.audio.music_volume,
+            "sfx_volume": self.audio.sfx_volume,
+            "muted": self.audio.muted,
+            "tutorial": self.tutorial,
+            "show_fps": self.show_fps,
+            "fullscreen": self.fullscreen
+        }
         try:
             temporary = SETTINGS.with_suffix(".tmp")
             temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temporary.replace(SETTINGS)
         except OSError:
             pass
-
     def load_settings(self):
         try:
             data = json.loads(SETTINGS.read_text(encoding="utf-8"))
-            self.audio.set_volume(clamp(float(data.get("volume", 0.58)), 0, 1))
+            legacy = data.get("volume", 0.48)
+            self.audio.set_music_volume(clamp(float(data.get("music_volume", legacy)), 0, 1))
+            self.audio.set_sfx_volume(clamp(float(data.get("sfx_volume", legacy)), 0, 1))
             self.audio.muted = bool(data.get("muted", False))
             self.tutorial = bool(data.get("tutorial", True))
             self.show_fps = bool(data.get("show_fps", False))
-            if self.audio.ok:
-                pygame.mixer.music.set_volume(
-                    0 if self.audio.muted else self.audio.volume * 0.38)
-            # Fullscreen is deliberately the default, even on an old save.
+            self.audio.apply_volumes()
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             pass
-
     def save(self, quiet=False):
         data = {
-            "version": 4,
+            "version": 5,
             "player": {"x": self.player["x"], "y": self.player["y"]},
-            "beacons": sorted(self.activated),
-            "memories": sorted(self.collected),
-            "read": sorted(self.read),
+            "shrines": sorted(self.activated),
+            "gathered": sorted(self.collected),
+            "resources": self.resources,
             "play_time": self.play_time,
-            "tutorial_done": self.tutorial_done,
+            "tutorial_done": self.tutorial_done
         }
         try:
             temporary = SAVE.with_suffix(".tmp")
             temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temporary.replace(SAVE)
             if not quiet:
-                self.notice("SPIELSTAND GESICHERT.")
+                self.notice("DEIN FORTSCHRITT WURDE GESICHERT.")
                 self.audio.play("on")
         except OSError:
             if not quiet:
                 self.notice("SPEICHERN FEHLGESCHLAGEN.")
-
     def load(self, quiet=False):
         if not SAVE.exists():
             return
         try:
             data = json.loads(SAVE.read_text(encoding="utf-8"))
+            # Old beacon/memory saves belong to the previous game concept.
+            if int(data.get("version", 0)) < 5:
+                return
             player = data.get("player", {})
             self.player["x"] = clamp(float(player.get("x", 500)), 25, WORLD[0] - 25)
             self.player["y"] = clamp(float(player.get("y", 1150)), 25, WORLD[1] - 25)
-            self.activated = {int(i) for i in data.get("beacons", [])
-                              if str(i).isdigit() and 0 <= int(i) < 6}
-            self.collected = {int(i) for i in data.get("memories", [])
-                              if str(i).isdigit() and 0 <= int(i) < 8}
-            self.read = {int(i) for i in data.get("read", [])
-                         if str(i).isdigit() and 0 <= int(i) < 8}
+            self.activated = {int(i) for i in data.get("shrines", [])
+                              if str(i).isdigit() and 0 <= int(i) < len(self.beacons)}
+            self.collected = {int(i) for i in data.get("gathered", [])
+                              if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
+            loaded = data.get("resources", {})
+            self.resources = {
+                key: max(0, min(99, int(loaded.get(key, 0))))
+                for key in ("wood", "stone", "herb", "seed")
+            }
             self.play_time = max(0.0, float(data.get("play_time", 0)))
             self.tutorial_done = bool(data.get("tutorial_done", False))
             if not quiet:
-                self.notice("SPIELSTAND GELADEN.")
+                self.notice("EXPEDITION GELADEN.")
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             if not quiet:
                 self.notice("Spielstand konnte nicht gelesen werden.")
-
     def nearest(self):
         player_pos = (self.player["x"], self.player["y"])
         candidates = []
-        candidates.extend((dist(player_pos, b["pos"]), "beacon", b)
-                          for b in self.beacons if b["id"] not in self.activated)
-        candidates.extend((dist(player_pos, m["pos"]), "memory", m)
-                          for m in self.memories if m["id"] not in self.collected)
-        candidates.extend((dist(player_pos, n["pos"]), "npc", n) for n in self.npcs)
-        if len(self.activated) == 6 and len(self.collected) == 8:
-            candidates.append((dist(player_pos, (3100, 1150)), "portal",
-                               {"name": "LETZTES TOR", "pos": (3100, 1150)}))
+        candidates.extend((dist(player_pos, shrine["pos"]), "shrine", shrine)
+                          for shrine in self.beacons if shrine["id"] not in self.activated)
+        candidates.extend((dist(player_pos, node["pos"]), "resource", node)
+                          for node in self.gather_nodes if node["id"] not in self.collected)
+        candidates.extend((dist(player_pos, npc["pos"]), "npc", npc) for npc in self.npcs)
+        if len(self.activated) == len(self.beacons):
+            candidates.append((dist(player_pos, (3100, 1150)), "heart",
+                               {"name": "HERZBAUM", "pos": (3100, 1150)}))
         return min(candidates, key=lambda item: item[0]) if candidates else None
-
     def burst(self, position, colour, count=36, power=1.0):
         for _ in range(count):
             self.particles.append(Particle(position[0], position[1], colour, power))
 
     def interact(self):
         target = self.nearest()
-        if not target or target[0] > 100:
-            self.notice("Kein Signal in unmittelbarer Nähe.")
+        if not target or target[0] > 108:
+            self.notice("Hier gibt es gerade nichts zu tun.")
             return
         _, kind, obj = target
-        if kind == "beacon":
-            self.activated.add(obj["id"])
-            colour = ZONES[obj["zone"]]["accent"]
-            self.audio.play("complete")
-            self.notice("SIGNAL REAKTIVIERT  •  " + str(len(self.activated)) + "/6")
-            self.burst(obj["pos"], colour, 58, 1.15)
-            self.save(quiet=True)
-        elif kind == "memory":
+        if kind == "resource":
             self.collected.add(obj["id"])
-            self.active_memory = obj
-            self.state = "memory"
-            self.audio.play("terminal_se")
-            self.burst(obj["pos"], C["pink"], 22, 0.7)
+            labels = {
+                "wood": "HOLZ",
+                "stone": "STEIN",
+                "herb": "KRÄUTER",
+                "seed": "LICHT-SAMEN"
+            }
+            label = labels[obj["type"]]
+            self.resources[obj["type"]] += 1
+            self.audio.play("on")
+            self.notice(f"+1 {label}  ·  GESAMT {self.resources[obj['type']]}")
+            self.burst(obj["pos"], (126, 158, 91), 9, 0.38)
+            self.save(quiet=True)
+        elif kind == "shrine":
+            cost = obj["cost"]
+            missing = [(key, amount - self.resources[key]) for key, amount in cost.items()
+                       if self.resources.get(key, 0) < amount]
+            if missing:
+                labels = {"wood": "Holz", "stone": "Stein", "herb": "Kräuter", "seed": "Licht-Samen"}
+                needed = ", ".join(f"{labels[key]} x{amount}" for key, amount in missing)
+                self.notice("FEHLT NOCH: " + needed, 4.4)
+                return
+            for key, amount in cost.items():
+                self.resources[key] -= amount
+            self.activated.add(obj["id"])
+            self.audio.play("complete")
+            self.notice(obj["name"].upper() + " ERWACHT  ·  " +
+                        str(len(self.activated)) + "/3 SCHREINE", 4.0)
+            self.burst(obj["pos"], (158, 185, 111), 26, 0.62)
             self.save(quiet=True)
         elif kind == "npc":
-            self.notice(obj["name"] + ": " + obj["line"], 5.2)
+            self.notice(obj["name"] + ": " + obj["line"], 6.0)
             self.audio.play("beep_02")
-        elif kind == "portal":
-            self.state = "victory"
-            self.audio.play("mission_clear_se")
-            self.save(quiet=True)
-
+        elif kind == "heart":
+            if len(self.activated) == 3:
+                self.state = "victory"
+                self.audio.play("mission_clear_se")
+                self.save(quiet=True)
     def scan(self):
-        if self.scan_t > 0:
-            return
-        self.scan_t = 4.4
-        self.audio.play("beep_02")
-        self.notice("PULSSCANNER AKTIV  •  Verborgene Signale werden sichtbar.")
-
+        # The old full-screen pulse scanner has been removed from the new game.
+        self.notice("Höre auf das Flüstern des Waldes und folge den Pfaden.", 3.0)
     def move(self, dt):
         dx = int(pygame.K_d in self.keys or pygame.K_RIGHT in self.keys)
         dx -= int(pygame.K_a in self.keys or pygame.K_LEFT in self.keys)
@@ -706,44 +850,39 @@ class Game:
         self.elapsed += dt
         self.timer += dt
         self.banner_t = max(0, self.banner_t - dt)
-        if self.state == "intro" and self.timer > 5.8:
+
+        if self.state == "intro" and self.timer > 11.5:
             self.state = "menu"
-            self.timer = 0
+            self.timer = 0.0
+        elif self.state == "loading":
+            self.loading_t += dt
+            if self.loading_t >= 1.65:
+                self.finish_loading()
         if self.state != "playing":
             return
+
         self.play_time += dt
         self.autosave_timer += dt
         self.move(dt)
-        self.scan_t = max(0, self.scan_t - dt)
         target_x = clamp(self.player["x"] - self.screen.get_width() / 2,
-                          0, max(0, WORLD[0] - self.screen.get_width()))
+                         0, max(0, WORLD[0] - self.screen.get_width()))
         target_y = clamp(self.player["y"] - self.screen.get_height() / 2,
-                          0, max(0, WORLD[1] - self.screen.get_height()))
-        camera_smooth = min(1.0, dt * 8.5)
+                         0, max(0, WORLD[1] - self.screen.get_height()))
+        camera_smooth = min(1.0, dt * 7.8)
         self.camera[0] += (target_x - self.camera[0]) * camera_smooth
         self.camera[1] += (target_y - self.camera[1]) * camera_smooth
+
         for particle in self.particles:
             particle.update(dt)
         self.particles = [p for p in self.particles if p.life > 0]
         for mote in self.fireflies:
             mote[2] += dt * mote[3]
-            mote[0] += math.cos(mote[2]) * 12 * dt
-            mote[1] += math.sin(mote[2] * 0.8) * 9 * dt
-        if self.autosave_timer >= 45:
-            self.save(quiet=True)
-            self.autosave_timer = 0
-        if self.tutorial and not self.tutorial_done:
-            if self.tutorial_step == 0 and self.distance > 80:
-                self.tutorial_step = 1
-            elif self.tutorial_step == 1 and self.scan_t > 0:
-                self.tutorial_step = 2
-            elif self.tutorial_step == 2 and self.activated:
-                self.tutorial_step = 3
-            elif self.tutorial_step == 3 and self.collected:
-                self.tutorial_step = 4
-            if self.tutorial_step >= 4:
-                self.tutorial_done = True
+            mote[0] += math.cos(mote[2]) * 8 * dt
+            mote[1] += math.sin(mote[2] * 0.8) * 6 * dt
 
+        if self.autosave_timer >= 40:
+            self.save(quiet=True)
+            self.autosave_timer = 0.0
     def draw_gradient(self, surface, top, bottom):
         width, height = surface.get_size()
         key = ((width, height), top, bottom)
@@ -920,7 +1059,8 @@ class Game:
             sprite=base if base.get_size()==(width,height) else pygame.transform.smoothscale(base,(width,height))
             self.scaled_sprite_cache[key]=sprite
         self.screen.blit(sprite,(x-width//2,ground-height))
-        if kind=="crystal":self.glow((x,ground-height//2),"cyan",.52)
+        if kind=="crystal":
+            pygame.draw.polygon(self.screen,(141,184,154),[(x,ground-height),(x+8,ground-height//2),(x,ground-8),(x-8,ground-height//2)],1)
 
     def world_point(self,position):
         return (int(position[0]-self.camera[0]),int(position[1]-self.camera[1]))
