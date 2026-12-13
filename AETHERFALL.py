@@ -465,6 +465,7 @@ class Game:
         dy = int(pygame.K_s in self.keys or pygame.K_DOWN in self.keys)
         dy -= int(pygame.K_w in self.keys or pygame.K_UP in self.keys)
         if not (dx or dy):
+            self.player["walk"] = 0.0
             self.player["stamina"] = min(100, self.player["stamina"] + 22 * dt)
             return
         magnitude = math.hypot(dx, dy)
@@ -495,6 +496,9 @@ class Game:
         if self.footstep_t <= 0:
             self.audio.play(random.choice(("footstep00", "footstep02",
                                            "footstep06", "footstep09")))
+            zone = 0 if player["x"] < 1080 else 1 if player["x"] < 2140 else 2
+            dust = ((75, 143, 111), (91, 150, 178), (177, 115, 82))[zone]
+            self.burst((player["x"] - dx * 12, player["y"] + 17), dust, 3, 0.28)
             self.footstep_t = 0.34 if sprint else 0.48
 
     def update(self, dt):
@@ -510,10 +514,13 @@ class Game:
         self.autosave_timer += dt
         self.move(dt)
         self.scan_t = max(0, self.scan_t - dt)
-        self.camera[0] = clamp(self.player["x"] - self.screen.get_width() / 2,
-                               0, WORLD[0] - self.screen.get_width())
-        self.camera[1] = clamp(self.player["y"] - self.screen.get_height() / 2,
-                               0, WORLD[1] - self.screen.get_height())
+        target_x = clamp(self.player["x"] - self.screen.get_width() / 2,
+                          0, max(0, WORLD[0] - self.screen.get_width()))
+        target_y = clamp(self.player["y"] - self.screen.get_height() / 2,
+                          0, max(0, WORLD[1] - self.screen.get_height()))
+        camera_smooth = min(1.0, dt * 8.5)
+        self.camera[0] += (target_x - self.camera[0]) * camera_smooth
+        self.camera[1] += (target_y - self.camera[1]) * camera_smooth
         for particle in self.particles:
             particle.update(dt)
         self.particles = [p for p in self.particles if p.life > 0]
@@ -1049,8 +1056,7 @@ class Game:
         self.draw_portal()
         player_pos = (self.player["x"], self.player["y"])
         self.draw_person(player_pos, (46, 107, 130), (37, 47, 61),
-                         self.player["walk"] if self.distance > 0 else 0,
-                         self.player["face"], True)
+                         self.player["walk"], self.player["face"], True)
         for particle in self.particles:
             particle.draw(self.screen, self.camera)
         self.draw_scan()
@@ -1355,6 +1361,13 @@ class Game:
     def toggle_fullscreen(self):
         self.set_fullscreen(not self.fullscreen)
 
+    def center_camera(self):
+        width, height = self.screen.get_size()
+        self.camera[0] = clamp(self.player["x"] - width / 2,
+                               0, max(0, WORLD[0] - width))
+        self.camera[1] = clamp(self.player["y"] - height / 2,
+                               0, max(0, WORLD[1] - height))
+
     def start_new(self):
         self.player.update({"x": 500.0, "y": 1150.0, "stamina": 100.0, "walk": 0.0})
         self.activated = set()
@@ -1366,6 +1379,7 @@ class Game:
         self.tutorial_step = 0
         self.tutorial_done = False
         self.state = "playing"
+        self.center_camera()
         self.notice("WILLKOMMEN AUF AETHERFALL. Folge den Signalen.", 5)
         self.save(quiet=True)
 
@@ -1391,7 +1405,7 @@ class Game:
         elif key == "continue":
             self.load()
             self.state = "playing"
-            self.camera = [0.0, 0.0]
+            self.center_camera()
         elif key in ("settings", "controls", "credits"):
             self.state = key
         elif key == "quit":
