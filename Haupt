@@ -719,16 +719,10 @@ class AetherfallGame(ShowBase):
     AUDIO_VERSION = "v1"
 
     def __init__(self):
-        # Ton: bevorzugt pygame.mixer. Dann wird Panda3Ds eigenes Audio abgeschaltet,
-        # damit nicht zwei Audiosysteme um dasselbe Geraet konkurrieren.
-        self.pg = None
+        # Audio-Ausgabe ausschliesslich ueber pygame.mixer.
+        loadPrcFileData("", "audio-library-name null")
+        self.pg = PygameAudio()
         self.pg_error = None
-        try:
-            self.pg = PygameAudio()
-        except Exception as error:
-            self.pg_error = error
-        if self.pg:
-            loadPrcFileData("", "audio-library-name null")
         super().__init__()
         self.disableMouse()
         self.gclock = ClockObject.getGlobalClock()
@@ -834,9 +828,7 @@ class AetherfallGame(ShowBase):
 
     # ------------------------------------------------------------------- Audio
     def setup_audio(self):
-        """Erzeugt (einmalig) Intro-Klang und Musik und waehlt die Tonausgabe:
-        bevorzugt pygame.mixer, sonst das Panda3D-Audio (OpenAL)."""
-        self.intro_sfx = None
+        """Erzeugt Intro-Klang und Musik; Wiedergabe ausschliesslich ueber pygame.mixer."""
         self.intro_gain = 1.0
         self.intro_stopping = False
         self.music = None
@@ -850,13 +842,8 @@ class AetherfallGame(ShowBase):
             if not os.path.exists(intro_path):
                 print("AETHERFALL: erzeuge Intro-Klang (nur beim ersten Start) ...")
                 synth_intro(intro_path, self.INTRO_LEN)
-            if self.pg:
-                self.pg.load_intro(intro_path)
-                print("AETHERFALL Audio: nutze", self.pg.describe())
-            else:
-                print("AETHERFALL Audio: pygame nicht nutzbar (%s) - nutze Panda3D-Audio." % self.pg_error)
-                print("   Tipp: In Thonny unter Werkzeuge > Pakete verwalten 'pygame' installieren.")
-                self.intro_sfx = self.loader.loadSfx(Filename.fromOsSpecific(intro_path))
+            self.pg.load_intro(intro_path)
+            print("AETHERFALL Audio: nutze", self.pg.describe())
             self.music_path = os.path.join(self.AUDIO_DIR, "music_%s.wav" % self.AUDIO_VERSION)
             if os.path.exists(self.music_path):
                 self.music_ready = True
@@ -878,38 +865,26 @@ class AetherfallGame(ShowBase):
     # kleine Weichen: pygame oder Panda3D
     def a_intro_time(self):
         try:
-            if self.pg:
-                return self.pg.intro_time()
-            if self.intro_sfx:
-                return self.intro_sfx.getTime()
+            return self.pg.intro_time()
         except Exception:
             pass
         return 0.0
 
     def a_intro_volume(self, v):
         try:
-            if self.pg:
-                self.pg.intro_volume(v)
-            elif self.intro_sfx:
-                self.intro_sfx.setVolume(v)
+            self.pg.intro_volume(v)
         except Exception:
             pass
 
     def a_intro_stop(self):
         try:
-            if self.pg:
-                self.pg.intro_stop()
-            elif self.intro_sfx:
-                self.intro_sfx.stop()
+            self.pg.intro_stop()
         except Exception:
             pass
 
     def a_music_volume(self, v):
         try:
-            if self.pg:
-                self.pg.music_volume(v)
-            elif self.music:
-                self.music.setVolume(v)
+            self.pg.music_volume(v)
         except Exception:
             pass
 
@@ -917,11 +892,7 @@ class AetherfallGame(ShowBase):
         self.intro_gain = 1.0
         self.intro_stopping = False
         try:
-            if self.pg:
-                self.pg.intro_play(self.master_volume)
-            elif self.intro_sfx:
-                self.intro_sfx.setVolume(self.master_volume)
-                self.intro_sfx.play()
+            self.pg.intro_play(self.master_volume)
         except Exception:
             traceback.print_exc()
 
@@ -941,7 +912,7 @@ class AetherfallGame(ShowBase):
         """Gibt den Audio-Zustand im Terminal aus (hilft bei der Fehlersuche)."""
         try:
             parts = ["AETHERFALL Audio [%s]:" % label,
-                     "Ausgabe=%s" % ("pygame" if self.pg else "Panda3D/OpenAL"),
+                     "Ausgabe=pygame.mixer",
                      "Lautstärke=%.2f" % self.master_volume,
                      "Intro %.1fs" % self.a_intro_time(),
                      "Musik=%s" % ("läuft (Pegel %.2f)" % self.music_gain if self.music_started
@@ -969,13 +940,7 @@ class AetherfallGame(ShowBase):
         # Musik starten, sobald sie erzeugt ist
         if not self.music_started and self.music_ready and not self.music_failed:
             try:
-                if self.pg:
-                    self.pg.music_start(self.music_path)
-                else:
-                    self.music = self.loader.loadMusic(Filename.fromOsSpecific(self.music_path))
-                    self.music.setLoop(True)
-                    self.music.setVolume(0.0)
-                    self.music.play()
+                self.pg.music_start(self.music_path)
                 self.music_started = True
             except Exception:
                 traceback.print_exc()
