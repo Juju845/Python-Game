@@ -2827,6 +2827,14 @@ class Game:
             lx, ly = mini_project(landmark["pos"])
             colour = (229, 216, 154) if landmark["id"] in self.discovered_landmarks else (118, 151, 96)
             pygame.draw.circle(self.screen, colour, (lx, ly), 3, 1)
+        for cave in self.caves:
+            cx, cy = mini_project(cave["pos"])
+            pygame.draw.circle(self.screen, (230, 205, 147), (cx, cy), 4, 1)
+            pygame.draw.circle(self.screen, (230, 205, 147), (cx, cy), 1)
+        for cache in self.secret_caches:
+            if cache["id"] in self.found_secrets or self.scan_t > 0:
+                sx, sy = mini_project(cache["pos"])
+                pygame.draw.rect(self.screen, (225, 197, 131), (sx - 2, sy - 2, 5, 5))
         for npc in self.npcs:
             nx, ny = mini_project(npc["pos"])
             pygame.draw.circle(self.screen, (136, 194, 180), (nx, ny), 2)
@@ -2910,6 +2918,7 @@ class Game:
         if target and target[0] < 118:
             _, kind, obj = target
             action = {"resource": "SAMMELN", "landmark": "ORT ENTDECKEN",
+                      "cave": "HÖHLE ERKUNDEN", "secret": "TRUHE ÖFFNEN",
                       "shrine": "RESONANZ STARTEN", "npc": "SPRECHEN",
                       "heart": "ZUM HERZBAUM"}.get(kind, "INTERAGIEREN")
             name = obj.get("name", "")
@@ -3089,6 +3098,24 @@ class Game:
                           7, (235, 228, 185), "midleft", True)
             self.map_landmark_rects[landmark["id"]] = pygame.Rect(point[0] - 9, point[1] - 9, 18, 18)
 
+        self.map_cave_rects = {}
+        for cave in self.caves:
+            cx, cy = project(cave["pos"])
+            point = (inner.x + cx, inner.y + cy)
+            discovered = cave["id"] in self.discovered_caves
+            pygame.draw.circle(self.screen, (24, 36, 31), point, 8)
+            pygame.draw.circle(self.screen, (203, 185, 133), point, 5, 2)
+            self.text(self.screen, "H" if discovered else "?",
+                      point, 7, (239, 224, 177), "center", True)
+            self.map_cave_rects[cave["id"]] = pygame.Rect(point[0] - 9, point[1] - 9, 18, 18)
+
+        for cache in self.secret_caches:
+            if cache["id"] in self.found_secrets or self.scan_t > 0:
+                sx, sy = project(cache["pos"])
+                point = (inner.x + sx, inner.y + sy)
+                pygame.draw.rect(self.screen, (224, 196, 128),
+                                 (point[0] - 3, point[1] - 3, 6, 6))
+
         for npc in self.npcs:
             nx, ny = project(npc["pos"])
             pygame.draw.circle(self.screen, (26, 39, 36), (inner.x + nx, inner.y + ny), 8)
@@ -3167,6 +3194,8 @@ class Game:
         daemmerhain_found = len(self.discovered_landmarks)
         self.text(self.screen, f"DÄMMERHAIN-GEHEIMNISSE: {daemmerhain_found}/3 ENTDECKT",
                   (side.x + 22, info_y + 94), 10, (210, 218, 172), "topleft", True)
+        self.text(self.screen, f"HÖHLEN: {len(self.discovered_caves)}/2  ·  VERBORGENE TRUHEN: {len(self.found_secrets)}/3",
+                  (side.x + 22, info_y + 111), 9, (195, 208, 171), "topleft", True)
         if self.map_landmark_focus is not None:
             selected_landmark = next((item for item in self.landmarks
                                       if item["id"] == self.map_landmark_focus), None)
@@ -3241,8 +3270,11 @@ class Game:
             "Merke dir die aufleuchtenden Runen und wiederhole sie.",
             "Die Folgen werden von Region zu Region länger.",
             "",
-            "Q  ·  ECHOSUCHER     E  ·  INTERAGIEREN",
-            "PFEILTASTEN  ·  RUNEN WIEDERHOLEN",
+            "HÖHLEN UND GEHEIMNISSE",
+            "Lies die Wandinschrift und aktiviere Runen in ihrer Reihenfolge.",
+            "Q  ·  ECHOSUCHER FINDET AUCH VERBORGENE TRUHEN",
+            "Tiere streifen durch den Wald und fliehen, wenn du dich näherst.",
+            "E  ·  INTERAGIEREN   WASD  ·  BEWEGEN",
             "M  ·  ATLAS          TAB  ·  INVENTAR"
         ]
         self.draw_lines("WALDTAGEBUCH", lines,
@@ -3389,7 +3421,10 @@ class Game:
              "ATLAS", "M  ·  Karte öffnen/schließen  ·  J  ·  Tagebuch"),
             ("ERKUNDEN STATT ABARBEITEN",
              "Sprich mit Mira, Elian und dem Waldhüter. Entdecke Mondquell, Wurzelbogen und Flüsterlichtung mit E. Fundorte erscheinen im Atlas; Materialien bleiben optional.",
-             "LOS GEHT'S", "E  ·  Orte entdecken  ·  M  ·  Atlas  ·  SHIFT  ·  Sprinten")
+             "WEITER", "E  ·  Orte entdecken  ·  M  ·  Atlas  ·  SHIFT  ·  Sprinten"),
+            ("HÖHLEN, TIERE UND GEHEIMNISSE",
+             "Finde zwei Höhleneingänge. Lies die Wandinschrift und aktiviere die Runen in der richtigen Reihenfolge. Die Truhe öffnet sich erst nach dem Rätsel. Tiere streifen durch den Wald und fliehen vor dir.",
+             "LOS GEHT'S", "Q  ·  Verborgene Truhen finden  ·  E  ·  Runen und Truhen")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
         page_count = len(pages)
@@ -3489,7 +3524,8 @@ class Game:
                 "WASD / PFEILTASTEN  ·  BEWEGEN",
                 "SHIFT  ·  SPRINTEN",
                 "Q  ·  ECHOSUCHER (kurzzeitig)",
-                "E  ·  SAMMELN, SPRECHEN, RUNENPRÜFUNGEN",
+                "E  ·  SAMMELN, SPRECHEN, HÖHLEN UND RUNEN",
+                "Q  ·  ECHOSUCHER FINDET VERBORGENE TRUHEN",
                 "TAB  ·  INVENTAR",
                 "M  ·  WALDKARTE",
                 "J  ·  WALDTAGEBUCH",
@@ -3505,6 +3541,8 @@ class Game:
                 "ENGINE: PYTHON + PYGAME-CE",
                 "DANKE, DASS DU AETHERFALL ERKUNDEST.",
             ])
+        elif self.state == "cave":
+            self.draw_cave()
         else:
             self.draw_world()
             self.draw_hud()
@@ -3567,6 +3605,12 @@ class Game:
         self.collected = set()
         self.echoes = set()
         self.discovered_landmarks = set()
+        self.discovered_caves = set()
+        self.solved_caves = set()
+        self.cave_rewards_claimed = set()
+        self.found_secrets = set()
+        self.cave_progress = {}
+        self.current_cave = None
         self.scan_t = 0.0
         self.scan_cd = 0.0
         self.dialogue = None
@@ -3673,7 +3717,7 @@ class Game:
             if not rect.collidepoint(position):
                 continue
             self.audio.play("button1")
-            if key == "skip" or self.tutorial_page >= 4:
+            if key == "skip" or self.tutorial_page >= 5:
                 self.tutorial_done = True
                 self.state = "playing"
                 self.save(quiet=True)
@@ -3722,7 +3766,12 @@ class Game:
                 self.toggle_fullscreen()
                 return
 
-            if self.state == "intro":
+            if self.state == "cave":
+                if event.key == pygame.K_ESCAPE:
+                    self.exit_cave()
+                elif event.key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE):
+                    self.interact_cave()
+            elif self.state == "intro":
                 if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
                     self.audio.end_intro_theme()
                     self.state = "menu"
