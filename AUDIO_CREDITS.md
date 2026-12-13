@@ -20,4 +20,4 @@ The game uses the following third-party audio assets. Their original source proj
 - License: CC0-1.0, as stated in the source project's credits.
 
 ## Notes
-AETHERFALL uses pygame-ce for audio playback. If the MP3 decoder or system audio backend is unavailable, the game attempts a generated ambience fallback. The settings screen provides separate music/effect volume sliders and a test tone.
+AETHERFALL 4.2 uses an original, procedurally generated forest theme by default. An optional `forest_theme.ogg` or `forest_theme.wav` in `assets/audio/music/` can replace it; the credited `sector.mp3` is retained as a final fallback. Pygame-ce handles playback. The settings screen provides separate music/effect volume sliders and a test tone.
