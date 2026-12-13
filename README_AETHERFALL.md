@@ -1,6 +1,8 @@
-# AETHERFALL: THE LAST SIGNAL — Reforged 2D
+# AETHERFALL 4.0 — Das Flüstern des Waldes
 
-**Version 3.6.0** · Python 3 · pygame-ce · cinematic top-down 2D exploration adventure
+**Python 3 · pygame-ce · fullscreen 2D forest adventure**
+
+AETHERFALL 4.0 is a fresh game concept. The player explores three connected forest regions, gathers natural materials, repairs three ancient shrines and awakens the Heart Tree. The earlier six-beacon/eight-memory objective has been removed.
 
 ## Install on Ubuntu
 
@@ -14,53 +16,64 @@ python -m pip install -r requirements-aetherfall.txt
 python AETHERFALL.py
 ```
 
-The game now starts in **fullscreen mode** automatically. Press **F11** to switch between fullscreen and a resizable window.
-
-If you use Thonny, select the Python interpreter inside this project's `.venv` and install `pygame-ce` into that environment. Keep the `assets` folder next to `AETHERFALL.py`.
+The game starts in **fullscreen mode** automatically. Press **F11** to switch between fullscreen and a resizable window. Keep the `assets` folder next to `AETHERFALL.py`.
 
 ## Controls
 
-| Key | Action |
+| Key / action | Function |
 |---|---|
 | WASD / arrow keys | Move |
 | Shift | Sprint |
-| E | Interact |
-| Q | Pulse scanner |
-| Tab | Expedition log |
-| M | World overview |
-| J | Memory archive |
+| E | Gather resources, repair shrines, speak to NPCs |
+| Tab | Inventory |
+| M | World map |
+| J | Forest journal / quest details |
 | F5 | Save |
 | F3 | FPS counter |
-| T | Toggle tutorial |
-| ESC | Pause / close panel |
+| T | Replay the guided tutorial |
+| ESC | Pause / close an overlay |
 | F11 | Toggle fullscreen / windowed mode |
-| Settings: arrow keys | Change volume |
-| Settings: M | Mute / unmute |
-| Settings: T | Toggle tutorial |
+| Mouse | Click title-menu, pause and tutorial buttons; drag audio sliders |
 
-## Expedition
+The pause screen has a visible **HAUPTMENÜ** button. H is not a main-menu shortcut.
 
-Explore three connected regions — the Luminous Forest, Sunken City and Ashen Plain. Restore six signal beacons, recover eight memory fragments and then return to the portal in the east. Meet three characters and piece together the story through environmental clues and archived memories. There is no combat: the focus is exploration, discovery and atmosphere.
+## The new game loop
+
+1. Explore Dämmerhain, Moosruinen and Nebelsee.
+2. Collect wood, stone, herbs and light seeds from the forest.
+3. Bring the required materials to the Wurzelquelle, Mondhain-Schrein and Sonnenhain-Altar.
+4. Repair each shrine by approaching it and pressing **E**.
+5. After all three are restored, travel east to the Heart Tree and interact with it.
+
+Each shrine needs a different combination of materials. The journal (**J**) lists the requirements; the inventory (**Tab**) shows your current amounts. Three NPCs provide story hints.
 
 ## Visual presentation
 
-The 3.5 rebuild adds a larger-resolution fullscreen presentation, layered biome terrain, hand-drawn environmental props, animated expedition characters, luminous signal structures, floating memory fragments, cached light effects, ambient fireflies, a live minimap and a drawn world map. Interface panels adapt to the current display size. The art is rendered procedurally by the game and does not require external graphics downloads.
+Version 4.0 removes the old full-screen pulse-scanner overlay and oversized additive light circles. It replaces the blue/cyan interface palette with forest, moss, stone and wood colours, removes hard vertical biome borders, and adds distinct material pickup sprites and natural shrine/Heart Tree silhouettes.
 
-## Audio and accessibility
+The menu uses the moving in-game forest as its backdrop and provides mouse-hover feedback, clickable menu entries and a story panel. The intro uses several narrative stages; new expeditions pass through a short chapter transition. The HUD has a small objective tracker, stamina bar, resource pouch, contextual interaction prompt and minimap.
 
-The game uses the repository's credited audio assets in `assets/audio`. If audio hardware or a codec is unavailable, the game still runs silently. Volume, mute, tutorial and FPS preferences are stored separately. See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
+## Tutorial and settings
+
+The first expedition opens a four-page guided tutorial. It covers movement, gathering, shrine restoration and the Heart Tree. Choose **WEITER** or **ÜBERSPRINGEN** with the mouse, or advance using Enter/Space.
+
+The settings screen has separate draggable sliders for music and sound effects, a mute toggle, fullscreen and tutorial toggles, and a **TESTTON** button. It also reports whether the Pygame mixer initialized and which music source is active. If the credited MP3 cannot be decoded, the game uses a generated ambient-loop fallback. The game still requires a working Ubuntu audio output device; the test tone is intended to help distinguish an in-game audio issue from an operating-system output selection issue.
 
 ## Saves
 
-- Game progress: `~/.aetherfall_reforged.json`
+- Progress: `~/.aetherfall_reforged.json` (version 5)
 - Settings: `~/.aetherfall_settings.json`
 
-Saves are written atomically and automatically after discoveries and periodically during play.
+Saves are written atomically, after interactions and periodically during play. The previous version used an incompatible signal/memory progression model, so version 3.6 saves are intentionally not migrated. Start a new expedition in version 4.0.
 
 ## Automated checks
 
-GitHub Actions runs a Python syntax check and a headless smoke test on pushes to the development branch. This verifies startup, drawing, a beacon interaction, saving/loading and the final objective flow. It does not replace testing on a real desktop with real audio hardware.
+GitHub Actions checks Python syntax and runs the game with dummy video/audio drivers. The smoke test exercises:
+- All major screen renders.
+- Menu and pause mouse clicks.
+- Tutorial next/skip flow.
+- Independent audio slider values.
+- Material gathering and persistence.
+- Shrine repair and final Heart Tree interaction.
 
-## Current scope
-
-This is a more developed playable 2D rebuild, but it is not yet a finished commercial/Steam release. It still needs hands-on testing on the target PC, deeper animation and story work, audio balancing and release packaging.
+The automated test cannot replace a real desktop playtest on the target Ubuntu PC with the real display and audio hardware.
