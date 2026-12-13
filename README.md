@@ -1,6 +1,6 @@
 # AETHERFALL: Das Flüstern des Waldes
 
-AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.3 turns the forest into an exploration and memory-puzzle adventure: trace four echoes, master three rune sequences and restore the Heart Tree.
+AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.4 rebuilds the forest presentation and exploration loop: follow the new Dämmerhain brook, discover three hidden landmarks, trace four echoes, master three rune sequences and restore the Heart Tree.
 
 ## Start the game
 
@@ -18,19 +18,23 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 ## The new adventure
 
 - Explore three connected forest regions: Dämmerhain, Moosruinen and Nebelsee.
-- Explore three distinct regions: Dämmerhain, Moosruinen and Nebelsee.
 - Use the Echosucher to reveal four hidden memory fragments. The fragments are placed regionally: one in Dämmerhain, two in Moosruinen and one at Nebelsee.
 - Bring each region's echoes to its Resonance Shrine. The shrines no longer require piles of gathered materials.
 - Each shrine starts a rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences grow from three to four to five symbols.
+- Discover three hand-crafted Dämmerhain landmarks: Mondquell, Wurzelbogen and Flüsterlichtung. Each has its own artwork, short lore reveal and a small seed reward.
+- Explore the new Dämmerhain brook, wildflower clearings, ferns, mushrooms, fallen leaves and drifting canopy particles.
+- The Atlas and minimap mark discovery sites; click an Atlas marker for its status and story once found.
+- Player movement now eases into motion and slows down naturally, with footstep effects tied to actual movement.
+- The HUD identifies the current region and tracks its discoveries.
 - Speak with Mira, Elian and the Waldhüter for clues.
 - Restore all three shrines to wake the Heart Tree.
 - Wood, stone, herbs and light seeds remain as optional discoveries, not mandatory crafting chores.
 
 ## Interface and presentation
 
-- Fullscreen by default, with a smoother camera and a more natural forest palette.
+- Fullscreen by default, with a smoother camera, acceleration/deceleration and more detailed biome-specific ground textures.
 - New studio ident: **NORTHSTAR INTERACTIVE** appears in a large animated logo reveal with an original cinematic intro theme before the AETHERFALL title.
-- New topographic Atlas with region names, the winding river, actual footpaths, shrine and NPC markers, player direction and selectable shrine objectives.
+- Expanded topographic Atlas with both waterways, region names, footpaths, shrine/NPC/landmark markers, player direction, discovery progress and selectable points of interest.
 - The in-game minimap now follows the same river and route layout.
 - Five-page onboarding explains the story, echo scanner, rune trials, Atlas and optional discoveries.
 - Rune-trial screen with four distinct symbols, sequence playback, keyboard and mouse input, and retry after a mistake.
@@ -50,7 +54,7 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 | WASD / arrow keys | Move |
 | Shift | Sprint |
 | Q | Echosucher: reveal hidden echoes briefly |
-| E | Gather, talk or start a shrine trial |
+| E | Gather, talk, discover landmarks or start a shrine trial |
 | Arrow keys | Repeat the rune sequence during shrine trials |
 | Tab | Inventory |
 | M | Open the Atlas |
@@ -66,13 +70,13 @@ The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second coo
 
 ## Saves
 
-- Game progress: `~/.aetherfall_reforged.json` (version 7)
+- Game progress: `~/.aetherfall_reforged.json` (version 8)
 - Settings: `~/.aetherfall_settings.json`
 
-The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.3 saves store completed trials and echo progress as version 7.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.4 saves store completed trials, echo progress and discovered landmarks as version 8. Existing version 7 saves keep their echoes, shrines and supplies; landmark discoveries start fresh.
 
 ## Automated checks and status
 
-GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the animated intro, menu navigation, Atlas rendering and clickable objectives, tutorial, NPC dialogue, Echosucher, echo placement, rune-trial sequence playback and input, save/load migration and final unlock.
+GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark markers, tutorial, NPC dialogue, Echosucher, echo placement, rune-trial playback and input, movement easing, landmark discovery/save persistence, migration and final unlock.
 
 This is a new playable foundation, not yet a finished commercial/Steam release. It still needs a real playtest on the target Ubuntu PC, visual tuning on the actual display, and confirmation that the selected Linux audio output is audible.
