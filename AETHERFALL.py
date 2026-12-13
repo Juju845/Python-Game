@@ -712,6 +712,8 @@ class Game:
             data = json.loads(SAVE.read_text(encoding="utf-8"))
             # Old beacon/memory saves belong to the previous game concept.
             if int(data.get("version", 0)) < 5:
+                if not quiet:
+                    self.notice("Der alte Spielstand gehört zum vorherigen Spielkonzept.", 5.0)
                 return
             player = data.get("player", {})
             self.player["x"] = clamp(float(player.get("x", 500)), 25, WORLD[0] - 25)
@@ -922,6 +924,15 @@ class Game:
                                  (inset, inset, w - 2 * inset, h - 2 * inset),
                                  width=max(2, min(w, h) // 62))
         self.screen.blit(self.menu_vignette, (0, 0))
+    def has_current_save(self):
+        if not SAVE.exists():
+            return False
+        try:
+            data = json.loads(SAVE.read_text(encoding="utf-8"))
+            return int(data.get("version", 0)) >= 5
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return False
+
     def draw_button(self, label, rect, selected=False, enabled=True, subtitle=None):
         rect = pygame.Rect(rect)
         hovered = enabled and rect.collidepoint(self.mouse)
@@ -982,7 +993,7 @@ class Game:
         selected_key = ("new", "continue", "settings", "controls", "credits", "quit")[self.menu_selection]
         for index, (label, key, subtitle) in enumerate(labels):
             rect = pygame.Rect(x, top + index * (button_h + gap), width, button_h)
-            enabled = not (key == "continue" and not SAVE.exists())
+            enabled = not (key == "continue" and not self.has_current_save())
             self.menu_button_rects[key] = rect
             self.draw_button(label, rect, selected=(key == selected_key),
                              enabled=enabled, subtitle=subtitle)
@@ -1824,7 +1835,7 @@ class Game:
     def click_menu(self, position):
         for key, rect in self.menu_button_rects.items():
             if rect.collidepoint(position):
-                if key == "continue" and not SAVE.exists():
+                if key == "continue" and not self.has_current_save():
                     return
                 self.activate_menu(key)
                 return
@@ -1833,6 +1844,9 @@ class Game:
         if key == "new":
             self.start_new()
         elif key == "continue":
+            if not self.has_current_save():
+                self.notice("Kein passender Spielstand vorhanden. Starte eine neue Reise.")
+                return
             self.load()
             self.loading_action = "continue"
             self.loading_t = 0.0
@@ -1852,7 +1866,7 @@ class Game:
             self.audio.set_music_volume(value)
         elif key == "sfx":
             self.audio.set_sfx_volume(value)
-        self.save_settings()
+
 
     def click_settings(self, position):
         widgets = self.settings_widgets
@@ -1926,6 +1940,8 @@ class Game:
                 self.set_audio_slider(self.slider_drag, event.pos[0])
         elif event.type == pygame.MOUSEBUTTONUP:
             if event.button == 1:
+                if self.slider_drag:
+                    self.save_settings()
                 self.slider_drag = None
         elif event.type == pygame.VIDEORESIZE and not self.fullscreen:
             self.windowed_size = event.size
