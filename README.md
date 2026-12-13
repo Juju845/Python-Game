@@ -70,7 +70,7 @@ The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second coo
 - Game progress: `~/.aetherfall_reforged.json` (version 6)
 - Settings: `~/.aetherfall_settings.json`
 
-The new game concept uses a different progression format. Older 3.6 signal/memory saves are not migrated; the old file remains on disk, but the new game asks you to start a fresh expedition.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0 (save version 5) keeps restored shrines and your material stash, but resets old collected-node IDs because the forest layout and gathering points changed. New 4.2 saves store echo progress as version 6.
 
 ## Automated checks and status
 
