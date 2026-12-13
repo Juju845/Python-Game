@@ -20,4 +20,4 @@ The game uses the following third-party audio assets. Their original source proj
 - License: CC0-1.0, as stated in the source project's credits.
 
 ## Notes
-AETHERFALL 4.2 uses an original, procedurally generated forest theme by default. An optional `forest_theme.ogg` or `forest_theme.wav` in `assets/audio/music/` can replace it; the credited `sector.mp3` is retained as a final fallback. Pygame-ce handles playback. The settings screen provides separate music/effect volume sliders and a test tone.
+AETHERFALL 4.3 uses two original, procedurally generated compositions: a cinematic Northstar Interactive studio ident for the opening sequence and a looping forest ambience for exploration. An optional `forest_theme.ogg` or `forest_theme.wav` in `assets/audio/music/` can replace the in-game forest ambience; the credited `sector.mp3` is retained as a final fallback. Pygame-ce handles playback. The settings screen provides separate music/effect volume sliders and a test tone.
