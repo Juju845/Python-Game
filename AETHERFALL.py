@@ -438,6 +438,7 @@ class Game:
             "gold": (226, 190, 108),
             "echo": (118, 190, 224),
         }
+        palette["pink"] = (190, 133, 186)
         for name, colour in palette.items():
             texture = rgba_surface((128, 128))
             for radius in range(61, 0, -1):
@@ -857,8 +858,9 @@ class Game:
             return
         try:
             data = json.loads(SAVE.read_text(encoding="utf-8"))
-            # Old beacon/memory saves belong to the previous game concept.
-            if int(data.get("version", 0)) < 5:
+            # Saves before v5 belong to the previous game concept.
+            save_version = int(data.get("version", 0))
+            if save_version < 5:
                 if not quiet:
                     self.notice("Der alte Spielstand gehört zum vorherigen Spielkonzept.", 5.0)
                 return
@@ -867,10 +869,19 @@ class Game:
             self.player["y"] = clamp(float(player.get("y", 1150)), 25, WORLD[1] - 25)
             self.activated = {int(i) for i in data.get("shrines", [])
                               if str(i).isdigit() and 0 <= int(i) < len(self.beacons)}
-            self.collected = {int(i) for i in data.get("gathered", [])
-                              if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
-            echo_ids = {node["id"] for node in self.gather_nodes if node["type"] == "echo"}
-            self.echoes = self.collected.intersection(echo_ids)
+            if save_version >= 6:
+                self.collected = {int(i) for i in data.get("gathered", [])
+                                  if str(i).isdigit() and 0 <= int(i) < len(self.gather_nodes)}
+                echo_ids = {node["id"] for node in self.gather_nodes if node["type"] == "echo"}
+                self.echoes = self.collected.intersection(echo_ids)
+            else:
+                # The v4.0 world used different obstacle placement and node IDs.
+                # Preserve the player's resource stash and restored shrines, but
+                # let the new world repopulate its gather points consistently.
+                self.collected = set()
+                self.echoes = set()
+                if not quiet:
+                    self.notice("Die Fundorte wurden erneuert. Deine Vorräte und Schreine bleiben erhalten.", 4.0)
             loaded = data.get("resources", {})
             self.resources = {
                 key: max(0, min(99, int(loaded.get(key, 0))))
