@@ -59,7 +59,7 @@ class Audio:
         self.ok = False
         self.error = ""
         self.muted = False
-        self.music_volume = 0.48
+        self.music_volume = 0.66
         self.sfx_volume = 0.72
         self.sounds = {}
         self.music_source = "kein Audiogerät"
@@ -134,7 +134,8 @@ class Audio:
                     break
 
     def _make_test_tone(self):
-        rate = 22050
+        mixer_info = pygame.mixer.get_init()
+        rate = mixer_info[0] if mixer_info else 44100
         samples = array.array("h")
         count = int(rate * 0.42)
         for i in range(count):
@@ -147,7 +148,8 @@ class Audio:
 
     def _make_ambient_music(self):
         """Generate a gentle but clearly audible, seamless forest theme."""
-        rate = 22050
+        mixer_info = pygame.mixer.get_init()
+        rate = mixer_info[0] if mixer_info else 44100
         duration = 16.0
         count = int(rate * duration)
         samples = array.array("h")
