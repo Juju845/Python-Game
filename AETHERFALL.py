@@ -1342,7 +1342,7 @@ class Game:
         self.screen.blit(title, title_rect)
         self.text(self.screen, "DAS FLÜSTERN DES WALDES",
                   (x + 2, title_rect.bottom + 5), 15, (206, 213, 160), bold=True)
-        self.text(self.screen, "Drei Schreine. Ein erwachender Wald. Eine letzte Reise.",
+        self.text(self.screen, "Vier Echos. Drei Runenprüfungen. Ein erwachender Wald.",
                   (x + 2, title_rect.bottom + 32), 11, (231, 229, 198))
 
         self.menu_buttons()
@@ -1360,9 +1360,9 @@ class Game:
             "versiegen und die alten Pfade",
             "verschwinden unter Moos und Wurzeln.",
             "",
-            "Sammle, was die Natur schenkt.",
-            "Erwecke die drei Waldschreine.",
-            "Finde den Weg zum Herzbaum."
+            "Finde vier verlorene Echos.",
+            "Bestehe drei Resonanzprüfungen.",
+            "Wecke das Herz des Waldes."
         )
         for index, line in enumerate(story):
             if line:
@@ -2477,7 +2477,7 @@ class Game:
              "ATLAS", "M  ·  Karte öffnen/schließen  ·  J  ·  Tagebuch"),
             ("ERKUNDEN STATT ABARBEITEN",
              "Sprich mit Mira, Elian und dem Waldhüter. Holz, Steine, Kräuter und Samen sind optionale Fundstücke – für die Schreine zählen deine Echos und die Runenprüfungen.",
-             "LOS GEHT'S", "WASD bewegen  ·  SHIFT sprinten  ·  E interagieren  ·  TAB Inventar")
+             "LOS GEHT'S", "WASD bewegen  ·  SHIFT sprinten  ·  E interagieren / TAB Inventar")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
         page_count = len(pages)
@@ -2577,7 +2577,7 @@ class Game:
                 "WASD / PFEILTASTEN  ·  BEWEGEN",
                 "SHIFT  ·  SPRINTEN",
                 "Q  ·  ECHOSUCHER (kurzzeitig)",
-                "E  ·  SAMMELN, REPARIEREN UND SPRECHEN",
+                "E  ·  SAMMELN, SPRECHEN, RUNENPRÜFUNGEN",
                 "TAB  ·  INVENTAR",
                 "M  ·  WALDKARTE",
                 "J  ·  WALDTAGEBUCH",
@@ -2766,11 +2766,6 @@ class Game:
                 self.keys.clear()
                 return
             self.tutorial_page += 1
-            if self.tutorial_page >= 4:
-                self.tutorial_done = True
-                self.state = "playing"
-                self.save(quiet=True)
-                self.keys.clear()
             return
 
     def event(self, event):
