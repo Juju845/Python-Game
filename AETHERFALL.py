@@ -379,16 +379,9 @@ class Game:
             self.glows[name] = glow
 
     def glow(self, point, name="cyan", scale=1.0):
-        size = max(48, int(256 * scale))
-        key = (name, size)
-        if key not in self.glow_cache:
-            self.glow_cache[key] = (self.glows[name] if size == 256 else
-                                    pygame.transform.smoothscale(self.glows[name], (size, size)))
-        surface = self.glow_cache[key]
-        x = int(point[0] - surface.get_width() / 2)
-        y = int(point[1] - surface.get_height() / 2)
-        self.screen.blit(surface, (x, y), special_flags=pygame.BLEND_RGBA_ADD)
-
+        # Large additive glow discs caused the visual clutter in the previous build.
+        # The new art direction uses small, hand-drawn highlights instead.
+        return
     def make_art_assets(self):
         """Create cached forest tiles and layered sprites before play begins."""
         self.tile_size=64
@@ -896,118 +889,187 @@ class Game:
         surface.blit(self.gradient_cache[key], (0, 0))
 
     def draw_menu_art(self):
-        w,h=self.screen.get_size()
-        self.menu_camera[0]=clamp(20+math.sin(self.elapsed*.105)*155,0,max(0,WORLD[0]-w))
-        self.menu_camera[1]=clamp(570+math.cos(self.elapsed*.12)*125,0,max(0,WORLD[1]-h))
-        previous=self.camera;self.camera=self.menu_camera
-        self.draw_ground();cx,cy=self.camera
+        w, h = self.screen.get_size()
+        self.menu_camera[0] = clamp(35 + math.sin(self.elapsed * .075) * 92,
+                                    0, max(0, WORLD[0] - w))
+        self.menu_camera[1] = clamp(560 + math.cos(self.elapsed * .085) * 72,
+                                    0, max(0, WORLD[1] - h))
+        previous = self.camera
+        self.camera = self.menu_camera
+        self.draw_ground()
         for obstacle in self.obstacles:
-            rect=obstacle["rect"]
-            if rect.right>=cx-100 and rect.left<=cx+w+100 and rect.bottom>=cy-145 and rect.top<=cy+h+100:
+            rect = obstacle["rect"]
+            if (rect.right >= self.camera[0] - 100 and rect.left <= self.camera[0] + w + 100
+                    and rect.bottom >= self.camera[1] - 150 and rect.top <= self.camera[1] + h + 100):
                 self.draw_obstacle(obstacle)
-        for memory in self.memories[:5]:self.draw_memory(memory)
-        for beacon in self.beacons[:2]:self.draw_beacon(beacon)
+        for shrine in self.beacons:
+            self.draw_beacon(shrine)
+        for node in self.gather_nodes[:18]:
+            if node["id"] not in self.collected:
+                self.draw_resource_node(node)
         self.draw_fireflies()
-        self.camera=previous
-        shade=rgba_surface((w,h));shade.fill((5,15,9,108));self.screen.blit(shade,(0,0))
-        if self.menu_vignette is None or self.menu_vignette.get_size()!=(w,h):
-            self.menu_vignette=rgba_surface((w,h))
-            for i in range(15):
-                inset=i*max(2,min(w,h)//45);alpha=min(37,3+i*2)
-                pygame.draw.rect(self.menu_vignette,(1,10,5,alpha),
-                                 (inset,inset,w-2*inset,h-2*inset),
-                                 width=max(2,min(w,h)//58))
-        self.screen.blit(self.menu_vignette,(0,0))
+        self.camera = previous
+
+        # A soft filmic shade keeps the title readable without covering the scenery.
+        shade = rgba_surface((w, h))
+        shade.fill((5, 15, 8, 118))
+        self.screen.blit(shade, (0, 0))
+        if self.menu_vignette is None or self.menu_vignette.get_size() != (w, h):
+            self.menu_vignette = rgba_surface((w, h))
+            for i in range(18):
+                inset = i * max(2, min(w, h) // 54)
+                alpha = min(43, 2 + i * 2)
+                pygame.draw.rect(self.menu_vignette, (1, 10, 5, alpha),
+                                 (inset, inset, w - 2 * inset, h - 2 * inset),
+                                 width=max(2, min(w, h) // 62))
+        self.screen.blit(self.menu_vignette, (0, 0))
+    def draw_button(self, label, rect, selected=False, enabled=True, subtitle=None):
+        rect = pygame.Rect(rect)
+        hovered = enabled and rect.collidepoint(self.mouse)
+        active = selected or hovered
+        shadow = rect.move(0, max(3, int(4 * self.ui_scale)))
+        pygame.draw.rect(self.screen, (9, 17, 12), shadow,
+                         border_radius=max(8, int(12 * self.ui_scale)))
+        fill = (61, 82, 50) if active else (30, 48, 34)
+        edge = (205, 206, 153) if active else (112, 132, 83)
+        if not enabled:
+            fill, edge = (28, 35, 29), (68, 78, 60)
+        pygame.draw.rect(self.screen, fill, rect, border_radius=max(8, int(12 * self.ui_scale)))
+        pygame.draw.rect(self.screen, edge, rect, max(1, int(2 * self.ui_scale)),
+                         border_radius=max(8, int(12 * self.ui_scale)))
+        inner = rect.inflate(-max(6, int(8 * self.ui_scale)), -max(6, int(8 * self.ui_scale)))
+        if inner.width > 0 and inner.height > 0:
+            pygame.draw.rect(self.screen, (112, 135, 80) if active else (68, 88, 59),
+                             inner, 1, border_radius=max(5, int(8 * self.ui_scale)))
+        marker = (224, 222, 169) if active else (159, 177, 127)
+        pygame.draw.circle(self.screen, marker if enabled else (86, 93, 79),
+                           (rect.x + int(22 * self.ui_scale), rect.centery),
+                           max(3, int(4 * self.ui_scale)))
+        text_colour = (249, 246, 220) if enabled else (128, 137, 118)
+        self.text(self.screen, label, (rect.x + int(40 * self.ui_scale),
+                                      rect.y + int(9 * self.ui_scale)),
+                  13, text_colour, bold=True)
+        if subtitle:
+            self.text(self.screen, subtitle, (rect.x + int(40 * self.ui_scale),
+                                              rect.y + int(29 * self.ui_scale)),
+                      9, (199, 205, 169) if enabled else (115, 123, 108))
+        if active and enabled:
+            pygame.draw.line(self.screen, (229, 220, 166),
+                             (rect.right - int(23 * self.ui_scale), rect.y + int(13 * self.ui_scale)),
+                             (rect.right - int(15 * self.ui_scale), rect.centery), 2)
+            pygame.draw.line(self.screen, (229, 220, 166),
+                             (rect.right - int(15 * self.ui_scale), rect.centery),
+                             (rect.right - int(23 * self.ui_scale), rect.bottom - int(13 * self.ui_scale)), 2)
+        return rect
 
     def menu_buttons(self):
-        w,h=self.screen.get_size();scale=self.ui_scale
-        width=min(int(w*.31),int(430*scale));width=max(min(310,w-48),width)
-        x=max(34,int(w*.075));button_h=int(47*scale);gap=int(9*scale)
-        top=int(h*.425)
-        labels=("NEUE EXPEDITION","FORTSETZEN","EINSTELLUNGEN","STEUERUNG","CREDITS","BEENDEN")
-        keys=("new","continue","settings","controls","credits","quit")
-        for index,label in enumerate(labels):
-            y=top+index*(button_h+gap);rect=pygame.Rect(x,y,width,button_h)
-            active=rect.collidepoint(self.mouse) or index==self.menu_selection
-            layer=rgba_surface(rect.size)
-            pygame.draw.rect(layer,(25,48,30,242) if active else (9,22,14,223),
-                             layer.get_rect(),border_radius=9)
-            edge=(187,211,142) if active else (99,139,85)
-            pygame.draw.rect(layer,(*edge,245 if active else 170),layer.get_rect(),
-                             2 if active else 1,border_radius=9)
-            if active:pygame.draw.rect(layer,(205,223,152,240),(0,5,4,button_h-10),border_radius=2)
-            self.screen.blit(layer,rect.topleft)
-            self.text(self.screen,"›" if active else "·",(x+18,y+button_h//2),
-                      24 if active else 18,(220,236,179),"midleft",True)
-            self.text(self.screen,label,(x+51,y+button_h//2),14,
-                      (248,246,222) if active else (193,210,177),"midleft",True)
-        return keys
-
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        width = min(int(w * .35), int(510 * scale))
+        width = max(min(int(300 * scale), w - 40), width)
+        x = max(int(38 * scale), int(w * .075))
+        button_h = max(48, int(56 * scale))
+        gap = max(7, int(10 * scale))
+        top = int(h * .385)
+        labels = (
+            ("NEUE REISE", "new", "Eine neue Geschichte beginnen"),
+            ("WEITERSPIELEN", "continue", "Deinen letzten Spielstand laden"),
+            ("EINSTELLUNGEN", "settings", "Audio, Anzeige und Tutorial"),
+            ("STEUERUNG", "controls", "Alle Tasten im Überblick"),
+            ("CREDITS", "credits", "Hinter den Kulissen"),
+            ("BEENDEN", "quit", "Zurück zum Desktop")
+        )
+        self.menu_button_rects = {}
+        selected_key = ("new", "continue", "settings", "controls", "credits", "quit")[self.menu_selection]
+        for index, (label, key, subtitle) in enumerate(labels):
+            rect = pygame.Rect(x, top + index * (button_h + gap), width, button_h)
+            enabled = not (key == "continue" and not SAVE.exists())
+            self.menu_button_rects[key] = rect
+            self.draw_button(label, rect, selected=(key == selected_key),
+                             enabled=enabled, subtitle=subtitle)
+        return self.menu_button_rects
     def menu(self):
-        self.draw_menu_art();w,h=self.screen.get_size();scale=self.ui_scale
-        x=max(34,int(w*.075))
-        self.text(self.screen,"NORTHSTAR INTERACTIVE",(x,int(h*.105)),11,(190,220,153),bold=True)
-        title_key=(int(60*scale),"AETHERFALL")
-        title=self.title_cache.get(title_key)
-        if title is None:
-            font=self.font(60,True);mask=font.render("AETHERFALL",True,(255,255,255))
-            tw,th=mask.get_size();gradient=rgba_surface((tw,th))
-            for yy in range(th):
-                k=yy/max(1,th-1)
-                col=tuple(int(a*(1-k)+b*k) for a,b in zip((226,246,190),(84,150,76)))
-                pygame.draw.line(gradient,col,(0,yy),(tw,yy))
-            gradient.blit(mask,(0,0),special_flags=pygame.BLEND_RGBA_MULT)
-            title=rgba_surface((tw+14,th+14));shadow=font.render("AETHERFALL",True,(8,25,15))
-            for ox in (-3,0,3):
-                for oy in (-3,0,3):title.blit(shadow,(7+ox,7+oy))
-            title.blit(gradient,(7,5));self.title_cache[title_key]=title
-        self.screen.blit(title,(x-7,int(h*.15)+int(3*math.sin(self.elapsed*1.15))))
-        self.text(self.screen,"THE LAST SIGNAL",(x+5,int(h*.15)+title.get_height()+12),
-                  16,(191,222,168),bold=True)
-        self.text(self.screen,"DIE INSEL ERINNERT SICH.",(x+5,int(h*.15)+title.get_height()+43),
-                  12,(221,224,193))
-        nav=pygame.Rect(x-16,int(h*.405),min(int(w*.35),int(470*scale)),
-                        min(int(h*.49),int(420*scale)))
-        self.panel(nav,178,(139,174,108))
-        self.text(self.screen,"DEIN ABENTEUER",(nav.x+23,nav.y+16),10,(204,226,169),bold=True)
+        self.draw_menu_art()
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        x = max(int(38 * scale), int(w * .075))
+        title_y = int(h * .115)
+        self.text(self.screen, "NORTHSTAR INTERACTIVE  ·  EIN WALDABENTEUER",
+                  (x, title_y), 10, (218, 223, 177), bold=True)
+
+        title_size = max(42, int(61 * scale))
+        title = self.font(title_size, True).render("AETHERFALL", True, (239, 236, 195))
+        shadow = self.font(title_size, True).render("AETHERFALL", True, (14, 29, 17))
+        title_rect = title.get_rect(topleft=(x - 3, int(h * .16)))
+        self.screen.blit(shadow, title_rect.move(3, 5))
+        self.screen.blit(title, title_rect)
+        self.text(self.screen, "DAS FLÜSTERN DES WALDES",
+                  (x + 2, title_rect.bottom + 5), 15, (206, 213, 160), bold=True)
+        self.text(self.screen, "Drei Schreine. Ein erwachender Wald. Eine letzte Reise.",
+                  (x + 2, title_rect.bottom + 32), 11, (231, 229, 198))
+
         self.menu_buttons()
-        info=pygame.Rect(int(w*.705),int(h*.255),int(w*.245),int(h*.34))
-        self.panel(info,183,(139,174,108))
-        self.text(self.screen,"ÜBERLEBE. ERKUNDE. ERINNERE DICH.",
-                  (info.centerx,info.y+24),10,(239,232,198),"midtop",True)
-        for i,line in enumerate(("Drei verwunschene Regionen","Sechs uralte Signalanker",
-                                 "Acht verlorene Erinnerungen","Ein Geheimnis im Nebel")):
-            yy=info.y+70+i*39
-            pygame.draw.circle(self.screen,(181,207,137),(info.x+23,yy+5),3)
-            self.text(self.screen,line,(info.x+38,yy),11,(220,229,205))
-        self.text(self.screen,"WASD BEWEGEN  •  E INTERAGIEREN  •  F11 VOLLBILD",
-                  (x,h-int(36*scale)),10,(185,205,169))
-        self.text(self.screen,"VERSION "+VERSION,(w-28,h-int(36*scale)),
-                  10,(160,184,148),"bottomright")
 
+        info_w = min(int(w * .275), int(420 * scale))
+        info_x = w - info_w - int(42 * scale)
+        info_y = int(h * .245)
+        info_h = int(h * .30)
+        self.panel((info_x, info_y, info_w, info_h), 210, (156, 169, 110))
+        self.text(self.screen, "DIE GESCHICHTE", (info_x + 24, info_y + 22),
+                  10, (224, 221, 175), bold=True)
+        story = (
+            "Seit Jahren liegt ein stiller Nebel",
+            "über dem Aetherwald. Die Quellen",
+            "versiegen und die alten Pfade",
+            "verschwinden unter Moos und Wurzeln.",
+            "",
+            "Sammle, was die Natur schenkt.",
+            "Erwecke die drei Waldschreine.",
+            "Finde den Weg zum Herzbaum."
+        )
+        for index, line in enumerate(story):
+            if line:
+                self.text(self.screen, line,
+                          (info_x + 24, info_y + 58 + index * 23),
+                          10, (225, 228, 203))
+        self.text(self.screen, "WASD BEWEGEN  ·  E INTERAGIEREN  ·  F11 VOLLBILD",
+                  (x, h - int(31 * scale)), 9, (220, 221, 183))
+        self.text(self.screen, "VERSION " + VERSION,
+                  (w - int(28 * scale), h - int(24 * scale)),
+                  9, (205, 208, 170), "bottomright")
     def draw_intro(self):
-        self.draw_menu_art();w,h=self.screen.get_size();cx=w//2
-        shade=rgba_surface((w,h));shade.fill((5,13,8,105));self.screen.blit(shade,(0,0))
-        self.text(self.screen,"NORTHSTAR INTERACTIVE",(cx,int(h*.37)),12,
-                  (189,220,158),"midtop",True)
-        title_key=(int(67*self.ui_scale),"AETHERFALL")
-        title=self.title_cache.get(title_key)
-        if title is None:
-            font=self.font(67,True);base=font.render("AETHERFALL",True,(228,245,191))
-            title=rgba_surface((base.get_width()+12,base.get_height()+12))
-            shadow=font.render("AETHERFALL",True,(8,26,15))
-            for dx in (-2,0,2):
-                for dy in (-2,0,2):title.blit(shadow,(6+dx,6+dy))
-            title.blit(base,(6,5));self.title_cache[title_key]=title
-        self.screen.blit(title,title.get_rect(center=(cx,int(h*.46))))
-        self.text(self.screen,"THE LAST SIGNAL",(cx,int(h*.54)),17,
-                  (185,220,167),"midtop",True)
-        self.text(self.screen,"DAS SIGNAL IST NICHT ERLOSCHEN.",
-                  (cx,int(h*.63)),12,(207,220,189),"midtop")
-        alpha=int(125+85*(.5+.5*math.sin(self.elapsed*2.6)))
-        self.text(self.screen,"LEERTASTE  •  ÜBERSPRINGEN",
-                  (cx,int(h*.86)),11,(alpha,alpha+4,alpha),"midtop")
-
+        self.draw_menu_art()
+        w, h = self.screen.get_size()
+        cx = w // 2
+        shade = rgba_surface((w, h))
+        shade.fill((3, 10, 5, 132))
+        self.screen.blit(shade, (0, 0))
+        phase = self.timer
+        if phase < 3.2:
+            line1 = "ES WAR EINMAL EIN WALD,"
+            line2 = "DER JEDEN NAMEN KANNTE."
+        elif phase < 6.4:
+            line1 = "DOCH SEIN HERZ VERSTUMMTE."
+            line2 = "QUELLEN VERSIEGTEN. WEGE VERGASSEN."
+        elif phase < 9.2:
+            line1 = "NUN RUFT ER DICH ZURÜCK."
+            line2 = "NICHT ALS HELD. ALS SEINE LETZTE HOFFNUNG."
+        else:
+            line1 = "NORTHSTAR INTERACTIVE"
+            line2 = "PRÄSENTIERT"
+        alpha = int(170 + 70 * math.sin(self.elapsed * 1.15))
+        self.text(self.screen, line1, (cx, int(h * .37)), 12,
+                  (alpha, min(255, alpha + 6), max(0, alpha - 18)), "midtop", True)
+        self.text(self.screen, line2, (cx, int(h * .43)), 12,
+                  (224, 226, 194), "midtop")
+        if phase > 8.6:
+            size = max(44, int(76 * self.ui_scale))
+            title = self.font(size, True).render("AETHERFALL", True, (238, 236, 195))
+            self.screen.blit(title, title.get_rect(center=(cx, int(h * .56))))
+            self.text(self.screen, "DAS FLÜSTERN DES WALDES",
+                      (cx, int(h * .63)), 16, (199, 215, 157), "midtop", True)
+        self.text(self.screen, "LEERTASTE  ·  WEITER",
+                  (cx, int(h * .88)), 10, (220, 224, 194), "midtop")
     def draw_ground(self):
         surface=self.screen;w,h=surface.get_size();cx,cy=self.camera
         surface.fill((13,29,25));tile=self.tile_size
@@ -1065,48 +1127,66 @@ class Game:
     def world_point(self,position):
         return (int(position[0]-self.camera[0]),int(position[1]-self.camera[1]))
 
-    def draw_beacon(self,beacon):
-        x,y=self.world_point(beacon["pos"])
-        if x<-150 or y<-180 or x>self.screen.get_width()+150 or y>self.screen.get_height()+180:return
-        colour=C["mint"] if beacon["id"] in self.activated else ZONES[beacon["zone"]]["accent"]
-        pulse=math.sin(self.elapsed*2.2+beacon["id"])*5
-        pygame.draw.ellipse(self.screen,(4,16,25),(x-42,y+22,84,25))
-        pygame.draw.ellipse(self.screen,(18,53,66),(x-38,y-17,76,58),2)
-        pygame.draw.ellipse(self.screen,colour,(x-31,y-12,62,48),1)
-        for side in (-1,1):
-            pygame.draw.line(self.screen,(58,105,117),(x+side*27,y+9),(x+side*22,y-35),5)
-            pygame.draw.line(self.screen,colour,(x+side*27,y+9),(x+side*22,y-35),2)
-            pygame.draw.circle(self.screen,colour,(x+side*22,y-37),4)
-        core=[(x,y-44-int(pulse)),(x+13,y-20),(x,y+4),(x-13,y-20)]
-        pygame.draw.polygon(self.screen,(37,117,139),core)
-        pygame.draw.polygon(self.screen,(161,244,236),core,2)
-        pygame.draw.line(self.screen,(217,255,249),(x,y-40-int(pulse)),(x,y-4),2)
-        if beacon["id"] in self.activated:
-            pygame.draw.circle(self.screen,colour,(x,y-20),8,2)
-            for i in range(3):
-                radius=int(37+i*9+3*math.sin(self.elapsed*1.5+i))
-                pygame.draw.ellipse(self.screen,(*colour,150),
-                                    (x-radius,y-20-radius//3,radius*2,radius*2//3),1)
-        self.glow((x,y-20),"mint" if beacon["id"] in self.activated else
-                  ("cyan" if beacon["zone"]==1 else "gold" if beacon["zone"]==2 else "mint"),.82)
-
-    def draw_memory(self,memory):
-        x,y=self.world_point(memory["pos"])
-        if x<-55 or y<-55 or x>self.screen.get_width()+55 or y>self.screen.get_height()+55:return
-        collected=memory["id"] in self.collected
-        colour=(92,113,125) if collected else C["pink"]
-        angle=self.elapsed*1.1+memory["id"]
-        y+=int(math.sin(self.elapsed*2.3+memory["id"])*5)
-        pygame.draw.ellipse(self.screen,(4,11,21),(x-18,y+19,36,10))
-        points=[]
-        for i in range(4):
-            theta=angle+i*math.pi/2
-            points.append((int(x+math.cos(theta)*12),int(y+math.sin(theta)*19)))
-        pygame.draw.polygon(self.screen,(84,49,131),points)
-        pygame.draw.polygon(self.screen,colour,points,2)
-        pygame.draw.line(self.screen,(245,221,255),(x,y-15),(x,y+11),2)
-        if not collected:self.glow((x,y),"pink",.48)
-
+    def draw_beacon(self, beacon):
+        x, y = self.world_point(beacon["pos"])
+        if x < -90 or y < -110 or x > self.screen.get_width() + 90 or y > self.screen.get_height() + 110:
+            return
+        restored = beacon["id"] in self.activated
+        stone_dark = (49, 62, 47)
+        stone = (105, 111, 79) if restored else (91, 94, 77)
+        moss = (113, 144, 78) if restored else (83, 112, 68)
+        pygame.draw.ellipse(self.screen, (8, 19, 13), (x - 48, y + 22, 96, 25))
+        pygame.draw.ellipse(self.screen, stone_dark, (x - 43, y - 18, 86, 52))
+        pygame.draw.ellipse(self.screen, stone, (x - 37, y - 22, 74, 44))
+        pygame.draw.ellipse(self.screen, moss, (x - 29, y - 17, 58, 31), 3)
+        for dx, dy, radius in ((-23, 0, 10), (18, 5, 12), (-3, -18, 11)):
+            pygame.draw.circle(self.screen, stone_dark, (x + dx, y + dy), radius + 3)
+            pygame.draw.circle(self.screen, stone, (x + dx, y + dy - 2), radius)
+            pygame.draw.arc(self.screen, (142, 149, 109), (x + dx - radius, y + dy - radius - 2,
+                                                           radius * 2, radius * 2), .2, 2.7, 2)
+        pygame.draw.line(self.screen, (78, 104, 59), (x - 32, y - 4), (x - 41, y - 36), 3)
+        pygame.draw.line(self.screen, (78, 104, 59), (x + 29, y - 3), (x + 37, y - 30), 3)
+        for dx, dy in ((-42, -38), (37, -32), (0, -35)):
+            pygame.draw.ellipse(self.screen, moss, (x + dx - 5, y + dy - 3, 11, 6))
+        if restored:
+            pygame.draw.circle(self.screen, (207, 204, 139), (x, y - 24), 6)
+            pygame.draw.circle(self.screen, (101, 139, 77), (x, y - 24), 3)
+            for angle in (0, 2.1, 4.2):
+                ex = x + int(math.cos(angle) * 35)
+                ey = y - 23 + int(math.sin(angle) * 14)
+                pygame.draw.ellipse(self.screen, (117, 153, 82), (ex - 6, ey - 3, 12, 6))
+    def draw_resource_node(self, node):
+        x, y = self.world_point(node["pos"])
+        if x < -45 or y < -48 or x > self.screen.get_width() + 45 or y > self.screen.get_height() + 48:
+            return
+        kind = node["type"]
+        phase = math.sin(self.elapsed * 2.0 + node["id"]) * 1.5
+        yy = int(y + phase)
+        pygame.draw.ellipse(self.screen, (8, 18, 12), (x - 17, y + 9, 34, 10))
+        if kind == "wood":
+            pygame.draw.line(self.screen, (77, 52, 31), (x - 14, yy + 7), (x + 15, yy - 8), 7)
+            pygame.draw.line(self.screen, (157, 111, 67), (x - 11, yy + 4), (x + 12, yy - 7), 3)
+            pygame.draw.line(self.screen, (93, 65, 38), (x - 2, yy), (x + 2, yy - 10), 3)
+        elif kind == "stone":
+            points = [(x - 15, yy + 6), (x - 11, yy - 8), (x + 1, yy - 14),
+                      (x + 14, yy - 4), (x + 12, yy + 7), (x - 2, yy + 11)]
+            pygame.draw.polygon(self.screen, (63, 75, 67), points)
+            pygame.draw.polygon(self.screen, (132, 141, 117),
+                                [(x - 10, yy - 7), (x + 1, yy - 13), (x + 7, yy - 4),
+                                 (x - 1, yy + 1)], 0)
+            pygame.draw.polygon(self.screen, (41, 54, 46), points, 2)
+        elif kind == "herb":
+            for dx, lean in ((-8, -5), (0, 3), (9, 5)):
+                pygame.draw.line(self.screen, (52, 103, 55), (x, yy + 8),
+                                 (x + lean, yy - 12), 2)
+                pygame.draw.ellipse(self.screen, (91, 145, 75),
+                                    (x + lean - 7, yy - 12, 12, 6))
+            pygame.draw.circle(self.screen, (225, 212, 157), (x, yy - 13), 3)
+        else:
+            pygame.draw.line(self.screen, (92, 123, 63), (x, yy + 8), (x, yy - 13), 2)
+            pygame.draw.ellipse(self.screen, (175, 177, 105), (x - 6, yy - 16, 12, 17))
+            pygame.draw.ellipse(self.screen, (221, 213, 155), (x - 2, yy - 14, 5, 8))
+            pygame.draw.line(self.screen, (102, 127, 66), (x - 4, yy + 1), (x - 12, yy - 4), 2)
     def draw_person(self,position,coat,hair,walking=0.0,facing=(1.0,0.0),is_player=False):
         x,y=self.world_point(position)
         if is_player:
@@ -1133,158 +1213,216 @@ class Game:
             self.glow((sx,sy-18),"cyan",.38)
 
     def draw_portal(self):
-        x,y=self.world_point((3100,1150))
-        if not (-170<x<self.screen.get_width()+170 and -200<y<self.screen.get_height()+200):return
-        active=len(self.activated)==6 and len(self.collected)==8
-        colour=C["cyan"] if active else (68,99,116)
-        pulse=int(5*math.sin(self.elapsed*2.4))
-        pygame.draw.ellipse(self.screen,(3,11,20),(x-66,y+66,132,24))
-        pygame.draw.ellipse(self.screen,(28,56,73),(x-48,y-88,96,180),8)
-        pygame.draw.ellipse(self.screen,colour,(x-39-pulse,y-80-pulse,78+pulse*2,164+pulse*2),3)
-        pygame.draw.arc(self.screen,(142,235,255),(x-31,y-70,62,145),.3,2.8,2)
-        pygame.draw.arc(self.screen,(80,163,203),(x-31,y-70,62,145),3.4,6.0,2)
-        if active:
-            self.glow((x,y),"cyan",1.45)
-            for index in range(5):
-                angle=self.elapsed*(.55+index*.05)+index*math.tau/5
-                pygame.draw.circle(self.screen,C["mint"],
-                                   (x+int(math.cos(angle)*57),y+int(math.sin(angle)*90)),3)
-
+        x, y = self.world_point((3100, 1150))
+        if not (-170 < x < self.screen.get_width() + 170 and
+                -210 < y < self.screen.get_height() + 210):
+            return
+        awakened = len(self.activated) == len(self.beacons)
+        trunk = (83, 66, 42)
+        bark = (137, 105, 65)
+        leaf = (57, 103, 54) if awakened else (43, 77, 46)
+        pygame.draw.ellipse(self.screen, (7, 17, 12), (x - 84, y + 58, 168, 30))
+        pygame.draw.polygon(self.screen, trunk,
+                            [(x - 30, y + 62), (x - 37, y + 4), (x - 24, y - 74),
+                             (x + 14, y - 91), (x + 35, y - 16), (x + 29, y + 62)])
+        pygame.draw.line(self.screen, bark, (x - 18, y + 33), (x - 8, y - 66), 7)
+        pygame.draw.line(self.screen, (64, 52, 36), (x + 16, y + 35), (x + 11, y - 67), 5)
+        pygame.draw.line(self.screen, trunk, (x - 18, y - 52), (x - 72, y - 111), 13)
+        pygame.draw.line(self.screen, trunk, (x + 20, y - 45), (x + 77, y - 107), 13)
+        pygame.draw.line(self.screen, bark, (x - 60, y - 99), (x - 96, y - 136), 6)
+        pygame.draw.line(self.screen, bark, (x + 65, y - 99), (x + 104, y - 132), 6)
+        for dx, dy, radius in ((-54, -120, 35), (-18, -150, 43), (30, -142, 39),
+                               (68, -116, 31), (0, -111, 37)):
+            pygame.draw.circle(self.screen, (28, 57, 35), (x + dx + 3, y + dy + 5), radius + 2)
+            pygame.draw.circle(self.screen, leaf, (x + dx, y + dy), radius)
+            pygame.draw.circle(self.screen, (99, 139, 74), (x + dx - 9, y + dy - 12),
+                               max(6, radius // 3))
+        for index in range(8):
+            angle = index * math.tau / 8 + self.elapsed * .12
+            root_x = x + int(math.cos(angle) * 53)
+            root_y = y + int(math.sin(angle) * 22)
+            pygame.draw.line(self.screen, (93, 70, 43), (x, y + 44),
+                             (root_x, root_y + 30), 7)
+        heart = (226, 206, 126) if awakened else (75, 88, 64)
+        pygame.draw.circle(self.screen, (44, 66, 43), (x, y - 30), 17)
+        pygame.draw.circle(self.screen, heart, (x, y - 30), 9 if awakened else 5)
+        if awakened:
+            self.text(self.screen, "DAS WALDHERZ", (x, y + 84), 10,
+                      (231, 225, 179), "midtop", True)
     def draw_scan(self):
-        if self.scan_t<=0:return
-        px,py=self.world_point((self.player["x"],self.player["y"]))
-        radius=int(470*(1-self.scan_t/4.4))
-        pygame.draw.circle(self.screen,(75,204,235),(px,py),radius,2)
-        pygame.draw.circle(self.screen,(35,104,140),(px,py),max(1,radius-4),1)
-        for beacon in self.beacons:
-            if beacon["id"] not in self.activated:
-                pygame.draw.circle(self.screen,C["gold"],self.world_point(beacon["pos"]),32,2)
-        for memory in self.memories:
-            if memory["id"] not in self.collected:
-                pygame.draw.circle(self.screen,C["pink"],self.world_point(memory["pos"]),25,2)
-
+        # The old scanner rings and their full-screen markers are intentionally gone.
+        return
     def draw_fireflies(self):
-        cx,cy=self.camera
-        for x,y,phase,speed in self.fireflies:
-            sx=int(x-cx);sy=int(y-cy+math.sin(phase+self.elapsed*.7)*7)
-            if 0<=sx<self.screen.get_width() and 0<=sy<self.screen.get_height():
-                if math.sin((phase+self.elapsed*.7)*2)>-.25:
-                    pygame.draw.circle(self.screen,(106,225,164),(sx,sy),2)
-                    if int((phase+self.elapsed)*3)%4==0:self.glow((sx,sy),"mint",.26)
-
+        cx, cy = self.camera
+        for x, y, phase, speed in self.fireflies:
+            sx = int(x - cx)
+            sy = int(y - cy + math.sin(phase + self.elapsed * .7) * 4)
+            if 0 <= sx < self.screen.get_width() and 0 <= sy < self.screen.get_height():
+                if math.sin((phase + self.elapsed * .7) * 2) > .25:
+                    pygame.draw.circle(self.screen, (191, 190, 113), (sx, sy), 1)
+                    if int((phase + self.elapsed) * 2) % 5 == 0:
+                        pygame.draw.circle(self.screen, (126, 145, 86), (sx + 1, sy - 1), 2, 1)
     def draw_lighting(self):
-        px,py=self.world_point((self.player["x"],self.player["y"]))
-        self.glow((px,py),"cyan",.72)
-        for beacon in self.beacons:
-            if beacon["id"] in self.activated:
-                bx,by=self.world_point(beacon["pos"])
-                if -180<bx<self.screen.get_width()+180 and -180<by<self.screen.get_height()+180:
-                    self.glow((bx,by-20),"mint",.84)
-
+        # No persistent light halos: landmarks are readable from their silhouettes.
+        return
     def draw_world(self):
-        self.draw_ground();cx,cy=self.camera;w,h=self.screen.get_size()
-        queue=[]
+        self.draw_ground()
+        cx, cy = self.camera
+        w, h = self.screen.get_size()
+        queue = []
         for obstacle in self.obstacles:
-            rect=obstacle["rect"]
-            if rect.right<cx-120 or rect.left>cx+w+120 or rect.bottom<cy-170 or rect.top>cy+h+120:continue
-            queue.append((rect.bottom,"obstacle",obstacle))
-        for memory in self.memories:
-            if -80<memory["pos"][0]-cx<w+80 and -80<memory["pos"][1]-cy<h+80:
-                queue.append((memory["pos"][1],"memory",memory))
-        for beacon in self.beacons:
-            if -140<beacon["pos"][0]-cx<w+140 and -150<beacon["pos"][1]-cy<h+150:
-                queue.append((beacon["pos"][1]+28,"beacon",beacon))
+            rect = obstacle["rect"]
+            if (rect.right < cx - 120 or rect.left > cx + w + 120 or
+                    rect.bottom < cy - 170 or rect.top > cy + h + 120):
+                continue
+            queue.append((rect.bottom, "obstacle", obstacle))
+        for node in self.gather_nodes:
+            if node["id"] not in self.collected:
+                nx, ny = node["pos"]
+                if -45 < nx - cx < w + 45 and -45 < ny - cy < h + 45:
+                    queue.append((ny + 10, "resource", node))
+        for shrine in self.beacons:
+            sx, sy = shrine["pos"]
+            if -100 < sx - cx < w + 100 and -120 < sy - cy < h + 120:
+                queue.append((sy + 26, "shrine", shrine))
         for npc in self.npcs:
-            if -80<npc["pos"][0]-cx<w+80 and -80<npc["pos"][1]-cy<h+80:
-                queue.append((npc["pos"][1]+28,"npc",npc))
-        if -180<3100-cx<w+180 and -180<1150-cy<h+180:queue.append((1170,"portal",None))
-        queue.append((self.player["y"]+32,"player",None))
-        for _,kind,obj in sorted(queue,key=lambda item:item[0]):
-            if kind=="obstacle":self.draw_obstacle(obj)
-            elif kind=="memory":self.draw_memory(obj)
-            elif kind=="beacon":self.draw_beacon(obj)
-            elif kind=="npc":self.draw_npc(obj)
-            elif kind=="portal":self.draw_portal()
-            else:self.draw_person((self.player["x"],self.player["y"]),
-                                  (46,107,130),(37,47,61),self.player["walk"],
-                                  self.player["face"],True)
-        for particle in self.particles:particle.draw(self.screen,self.camera)
-        self.draw_scan();self.draw_fireflies();self.draw_lighting()
+            nx, ny = npc["pos"]
+            if -80 < nx - cx < w + 80 and -80 < ny - cy < h + 80:
+                queue.append((ny + 28, "npc", npc))
+        if -180 < 3100 - cx < w + 180 and -210 < 1150 - cy < h + 210:
+            queue.append((1230, "heart", None))
+        queue.append((self.player["y"] + 32, "player", None))
 
+        for _, kind, obj in sorted(queue, key=lambda item: item[0]):
+            if kind == "obstacle":
+                self.draw_obstacle(obj)
+            elif kind == "resource":
+                self.draw_resource_node(obj)
+            elif kind == "shrine":
+                self.draw_beacon(obj)
+            elif kind == "npc":
+                self.draw_npc(obj)
+            elif kind == "heart":
+                self.draw_portal()
+            else:
+                self.draw_person((self.player["x"], self.player["y"]),
+                                 (46, 107, 130), (37, 47, 61),
+                                 self.player["walk"], self.player["face"], True)
+        for particle in self.particles:
+            particle.draw(self.screen, self.camera)
+        self.draw_fireflies()
     def draw_minimap(self):
-        w,h=self.screen.get_size();scale=self.ui_scale
-        box_w=int(196*scale);box_h=int(138*scale)
-        x=w-box_w-int(22*scale);y=h-box_h-int(22*scale)
-        self.panel((x,y,box_w,box_h),210,(139,174,108))
-        inner=pygame.Rect(x+12,y+25,box_w-24,box_h-39)
-        pygame.draw.rect(self.screen,(9,25,30),inner,border_radius=5)
-        colours=((31,78,56),(31,63,82),(89,58,43))
-        for i,zone in enumerate(ZONES):
-            left=inner.x+int(inner.w*zone["x"]/WORLD[0])
-            width=max(1,int(inner.w*zone["w"]/WORLD[0]))
-            pygame.draw.rect(self.screen,colours[i],(left,inner.y,width,inner.h))
-        for beacon in self.beacons:
-            bx=inner.x+int(beacon["pos"][0]/WORLD[0]*inner.w)
-            by=inner.y+int(beacon["pos"][1]/WORLD[1]*inner.h)
-            pygame.draw.circle(self.screen,C["mint"] if beacon["id"] in self.activated else C["gold"],(bx,by),3)
-        for memory in self.memories:
-            if memory["id"] not in self.collected:
-                mx=inner.x+int(memory["pos"][0]/WORLD[0]*inner.w)
-                my=inner.y+int(memory["pos"][1]/WORLD[1]*inner.h)
-                pygame.draw.circle(self.screen,C["pink"],(mx,my),2)
-        px=inner.x+int(self.player["x"]/WORLD[0]*inner.w)
-        py=inner.y+int(self.player["y"]/WORLD[1]*inner.h)
-        pygame.draw.circle(self.screen,C["white"],(px,py),4)
-        self.text(self.screen,"KARTE",(x+13,y+7),9,(193,211,172),bold=True)
-
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        box_w = int(206 * scale)
+        box_h = int(142 * scale)
+        x = w - box_w - int(22 * scale)
+        y = h - box_h - int(22 * scale)
+        self.panel((x, y, box_w, box_h), 222, (143, 157, 104))
+        inner = pygame.Rect(x + 12, y + 25, box_w - 24, box_h - 38)
+        pygame.draw.rect(self.screen, (20, 38, 27), inner, border_radius=6)
+        colours = ((47, 82, 49), (66, 80, 55), (45, 76, 69))
+        for index, zone in enumerate(ZONES):
+            left = inner.x + int(inner.w * zone["x"] / WORLD[0])
+            width = max(1, int(inner.w * zone["w"] / WORLD[0]))
+            pygame.draw.rect(self.screen, colours[index], (left, inner.y, width, inner.h))
+        stream_x = inner.x + int(inner.w * .55)
+        pygame.draw.line(self.screen, (68, 116, 113), (stream_x, inner.y + 8),
+                         (stream_x - 8, inner.bottom - 8), 3)
+        pygame.draw.line(self.screen, (151, 139, 96), (inner.x + 14, inner.centery),
+                         (inner.right - 12, inner.centery - 2), 2)
+        for shrine in self.beacons:
+            bx = inner.x + int(shrine["pos"][0] / WORLD[0] * inner.w)
+            by = inner.y + int(shrine["pos"][1] / WORLD[1] * inner.h)
+            colour = (206, 207, 143) if shrine["id"] in self.activated else (183, 162, 107)
+            pygame.draw.circle(self.screen, (18, 34, 22), (bx, by), 5)
+            pygame.draw.circle(self.screen, colour, (bx, by), 3)
+        px = inner.x + int(self.player["x"] / WORLD[0] * inner.w)
+        py = inner.y + int(self.player["y"] / WORLD[1] * inner.h)
+        pygame.draw.circle(self.screen, (235, 230, 191), (px, py), 4)
+        pygame.draw.circle(self.screen, (41, 52, 35), (px, py), 6, 1)
+        self.text(self.screen, "WALDKARTE", (x + 13, y + 7), 9,
+                  (213, 214, 174), bold=True)
     def draw_hud(self):
-        w,h=self.screen.get_size();scale=self.ui_scale
-        left_w=int(318*scale)
-        self.panel((int(20*scale),int(20*scale),left_w,int(115*scale)),215,(139,174,108))
-        x=int(39*scale)
-        self.text(self.screen,"EXPEDITION  /  AETHERFALL",(x,int(34*scale)),11,(190,220,153),bold=True)
-        self.text(self.screen,"SECHS SIGNALE",(x,int(58*scale)),12,(185,200,170),bold=True)
-        self.text(self.screen,f"{len(self.activated)} / 6",(x,int(77*scale)),22,C["white"],bold=True)
-        bar_x=x+int(80*scale);bar_y=int(91*scale);bar_w=int(195*scale)
-        pygame.draw.rect(self.screen,(25,47,38),(bar_x,bar_y,bar_w,int(7*scale)),border_radius=4)
-        pygame.draw.rect(self.screen,(160,205,127),
-                         (bar_x,bar_y,int(bar_w*len(self.activated)/6),int(7*scale)),border_radius=4)
-        self.text(self.screen,"FRAGMENTE "+str(len(self.collected))+"/8",
-                  (x,int(111*scale)),10,(207,159,223))
-        energy_w=int(220*scale);ex=w-energy_w-int(22*scale)
-        self.panel((ex,int(20*scale),energy_w,int(74*scale)),215,(139,174,108))
-        self.text(self.screen,"AUSDAUER",(ex+16*scale,31*scale),10,(185,200,170),bold=True)
-        bar=pygame.Rect(ex+16*scale,56*scale,energy_w-32*scale,10*scale)
-        pygame.draw.rect(self.screen,(26,48,41),bar,border_radius=5)
-        fill=bar.copy();fill.width=int(bar.width*self.player["stamina"]/100)
-        pygame.draw.rect(self.screen,(160,205,127),fill,border_radius=5)
-        zone=next((z["name"] for z in ZONES if z["x"]<=self.player["x"]<z["x"]+z["w"]),"RAND")
-        self.text(self.screen,zone,(w//2,int(25*scale)),12,(235,239,211),"midtop",True)
-        target=self.nearest()
-        if target and target[0]<190:
-            pw=int(385*scale);ph=int(72*scale);px=w//2-pw//2;py=h-ph-int(25*scale)
-            self.panel((px,py,pw,ph),228,(179,177,106))
-            self.text(self.screen,"E  INTERAGIEREN" if target[0]<100 else "SIGNAL IN REICHWEITE",
-                      (w//2,py+13*scale),10,(225,220,165),"midtop",True)
-            self.text(self.screen,target[2].get("name",target[2].get("title","")),
-                      (w//2,py+36*scale),17,C["white"],"midtop")
-        if self.banner_t>0:
-            bw=min(int(670*scale),w-40);bx=(w-bw)//2
-            self.panel((bx,int(112*scale),bw,int(43*scale)),230,(139,174,108))
-            self.text(self.screen,self.banner,(w//2,int(134*scale)),12,C["white"],"center")
-        if self.tutorial and not self.tutorial_done and self.tutorial_step<4:
-            tips=("Bewege dich mit WASD oder den Pfeiltasten.",
-                  "Drücke Q, um den Puls-Scanner zu verwenden.",
-                  "Finde einen Signalanker und drücke E.",
-                  "Sammle ein Erinnerungsfragment und lies es.")
-            ty=h-int(91*scale)
-            self.panel((int(20*scale),ty,int(445*scale),int(70*scale)),224,(179,177,106))
-            self.text(self.screen,"ERSTE SCHRITTE",(int(37*scale),ty+11*scale),10,(225,212,151),bold=True)
-            self.text(self.screen,tips[self.tutorial_step],(int(37*scale),ty+36*scale),12,C["white"])
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        card_w = int(300 * scale)
+        self.panel((int(18 * scale), int(18 * scale), card_w, int(88 * scale)),
+                   218, (143, 157, 104))
+        self.text(self.screen, "DEINE EXPEDITION", (int(34 * scale), int(30 * scale)),
+                  9, (206, 211, 166), bold=True)
+        self.text(self.screen, "Erwecke die drei Waldschreine",
+                  (int(34 * scale), int(49 * scale)), 13, (243, 238, 208), bold=True)
+        track = pygame.Rect(int(34 * scale), int(78 * scale), int(236 * scale), int(7 * scale))
+        pygame.draw.rect(self.screen, (35, 51, 35), track, border_radius=4)
+        fill = track.copy()
+        fill.width = int(track.width * len(self.activated) / 3)
+        pygame.draw.rect(self.screen, (165, 184, 116), fill, border_radius=4)
+        self.text(self.screen, f"{len(self.activated)}/3", (track.right + int(9 * scale), track.y - int(5 * scale)),
+                  9, (230, 222, 181), bold=True)
+
+        stamina_w = int(205 * scale)
+        sx = w - stamina_w - int(20 * scale)
+        self.panel((sx, int(18 * scale), stamina_w, int(62 * scale)),
+                   218, (143, 157, 104))
+        self.text(self.screen, "AUSDAUER", (sx + int(14 * scale), int(29 * scale)),
+                  9, (208, 211, 170), bold=True)
+        bar = pygame.Rect(sx + int(14 * scale), int(51 * scale),
+                          stamina_w - int(28 * scale), int(9 * scale))
+        pygame.draw.rect(self.screen, (35, 49, 34), bar, border_radius=5)
+        fill = bar.copy()
+        fill.width = int(bar.width * self.player["stamina"] / 100)
+        pygame.draw.rect(self.screen, (169, 187, 120), fill, border_radius=5)
+
+        pouch_w = int(400 * scale)
+        pouch_h = int(58 * scale)
+        pouch_x = int(18 * scale)
+        pouch_y = h - pouch_h - int(20 * scale)
+        self.panel((pouch_x, pouch_y, pouch_w, pouch_h), 224, (143, 157, 104))
+        items = (("wood", "HOLZ", (176, 128, 78)),
+                 ("stone", "STEIN", (154, 164, 146)),
+                 ("herb", "KRAUT", (133, 171, 100)),
+                 ("seed", "SAMEN", (205, 190, 124)))
+        gap = pouch_w // 4
+        for i, (key, label, colour) in enumerate(items):
+            ix = pouch_x + int((i + .5) * gap)
+            pygame.draw.circle(self.screen, colour, (ix - int(15 * scale), pouch_y + pouch_h // 2), int(6 * scale))
+            self.text(self.screen, label, (ix, pouch_y + int(10 * scale)),
+                      8, (203, 208, 169), bold=True)
+            self.text(self.screen, str(self.resources[key]), (ix, pouch_y + int(29 * scale)),
+                      13, (244, 240, 211), bold=True)
+
+        target = self.nearest()
+        if target and target[0] < 118:
+            _, kind, obj = target
+            action = {"resource": "SAMMELN", "shrine": "SCHREIN REPARIEREN",
+                      "npc": "SPRECHEN", "heart": "ZUM HERZBAUM"}.get(kind, "INTERAGIEREN")
+            name = obj.get("name", "")
+            if kind == "resource":
+                name = {"wood": "Ast", "stone": "Stein", "herb": "Waldkraut",
+                        "seed": "Licht-Samen"}[obj["type"]]
+            prompt_w = int(350 * scale)
+            prompt_h = int(57 * scale)
+            prompt_x = (w - prompt_w) // 2
+            prompt_y = h - prompt_h - int(20 * scale)
+            self.panel((prompt_x, prompt_y, prompt_w, prompt_h), 232, (181, 173, 117))
+            self.text(self.screen, "E  ·  " + action, (w // 2, prompt_y + int(8 * scale)),
+                      9, (220, 214, 170), "midtop", True)
+            self.text(self.screen, name, (w // 2, prompt_y + int(27 * scale)),
+                      13, (245, 240, 210), "midtop", True)
+
+        if self.banner_t > 0:
+            banner_w = min(int(610 * scale), w - 40)
+            bx = (w - banner_w) // 2
+            self.panel((bx, int(118 * scale), banner_w, int(42 * scale)),
+                       230, (151, 161, 106))
+            self.text(self.screen, self.banner, (w // 2, int(139 * scale)),
+                      10, (243, 238, 207), "center")
+
         self.draw_minimap()
-        if self.show_fps:self.text(self.screen,str(int(self.clock.get_fps()))+" FPS",(w-12,h-10),11,(178,220,151),"bottomright")
-
-
+        if self.show_fps:
+            self.text(self.screen, str(int(self.clock.get_fps())) + " FPS",
+                      (w - 12, h - 10), 9, (208, 216, 177), "bottomright")
     def draw_overlay_base(self, title, subtitle=""):
         w, h = self.screen.get_size()
         shade = rgba_surface((w, h))
@@ -1316,40 +1454,39 @@ class Game:
                   10, C["muted"], "midtop")
 
     def draw_map(self):
-        self.draw_overlay_base("WELTKARTE", "Drei Regionen  •  Sechs Signalanker  •  Acht Erinnerungen")
+        self.draw_overlay_base("WALDKARTE", "Dämmerhain · Moosruinen · Nebelsee")
         w, h = self.screen.get_size()
-        map_w = min(int(820 * self.ui_scale), w - 100)
-        map_h = min(int(390 * self.ui_scale), h - 210)
+        map_w = min(int(900 * self.ui_scale), w - 100)
+        map_h = min(int(430 * self.ui_scale), h - 210)
         x = (w - map_w) // 2
-        y = (h - map_h) // 2 - 5
+        y = (h - map_h) // 2 - 4
         map_rect = pygame.Rect(x, y, map_w, map_h)
-        pygame.draw.rect(self.screen, (7, 18, 31), map_rect, border_radius=9)
-        colors = ((25, 66, 55), (24, 55, 79), (78, 49, 37))
+        pygame.draw.rect(self.screen, (24, 42, 30), map_rect, border_radius=10)
+        colours = ((49, 88, 49), (76, 88, 60), (47, 80, 75))
         for index, zone in enumerate(ZONES):
             zx = x + int(zone["x"] / WORLD[0] * map_w)
             zw = int(zone["w"] / WORLD[0] * map_w)
-            pygame.draw.rect(self.screen, colors[index],
-                             (zx, y, zw, map_h))
-            self.text(self.screen, zone["name"], (zx + zw // 2, y + 12),
-                      10, (189, 213, 218), "midtop", True)
-        for beacon in self.beacons:
-            bx = x + int(beacon["pos"][0] / WORLD[0] * map_w)
-            by = y + int(beacon["pos"][1] / WORLD[1] * map_h)
-            colour = C["mint"] if beacon["id"] in self.activated else C["gold"]
-            pygame.draw.circle(self.screen, colour, (bx, by), 7)
-            pygame.draw.circle(self.screen, (7, 20, 29), (bx, by), 3)
-        for memory in self.memories:
-            if memory["id"] not in self.collected:
-                mx = x + int(memory["pos"][0] / WORLD[0] * map_w)
-                my = y + int(memory["pos"][1] / WORLD[1] * map_h)
-                pygame.draw.circle(self.screen, C["pink"], (mx, my), 4)
+            pygame.draw.rect(self.screen, colours[index], (zx, y, zw, map_h))
+            self.text(self.screen, zone["name"], (zx + zw // 2, y + 16),
+                      10, (218, 221, 178), "midtop", True)
+        for shrine in self.beacons:
+            bx = x + int(shrine["pos"][0] / WORLD[0] * map_w)
+            by = y + int(shrine["pos"][1] / WORLD[1] * map_h)
+            colour = (221, 215, 160) if shrine["id"] in self.activated else (145, 130, 91)
+            pygame.draw.circle(self.screen, (30, 46, 30), (bx, by), 10)
+            pygame.draw.circle(self.screen, colour, (bx, by), 6)
+        for node in self.gather_nodes:
+            if node["id"] not in self.collected:
+                mx = x + int(node["pos"][0] / WORLD[0] * map_w)
+                my = y + int(node["pos"][1] / WORLD[1] * map_h)
+                colour = {"wood": (167, 127, 84), "stone": (174, 178, 153),
+                          "herb": (132, 171, 103), "seed": (208, 193, 128)}[node["type"]]
+                pygame.draw.circle(self.screen, colour, (mx, my), 2)
         px = x + int(self.player["x"] / WORLD[0] * map_w)
         py = y + int(self.player["y"] / WORLD[1] * map_h)
-        pygame.draw.circle(self.screen, C["white"], (px, py), 8, 2)
-        pygame.draw.circle(self.screen, C["cyan"], (px, py), 3)
-        self.text(self.screen, "GELB  SIGNAL  •  VIOLETT  ERINNERUNG  •  WEISS  DU",
-                  (w // 2, y + map_h + 18), 10, C["muted"], "midtop")
-
+        pygame.draw.circle(self.screen, (247, 241, 210), (px, py), 7, 2)
+        self.text(self.screen, "PUNKTE: SCHREINE  ·  KLEINE MARKER: MATERIALIEN",
+                  (w // 2, y + map_h + 18), 9, (211, 213, 176), "midtop")
     def draw_memory_view(self):
         memory = self.active_memory
         rect = self.draw_overlay_base("ERINNERUNG GEBORGEN", "ARCHIVFRAGMENT  /  " + str(memory["id"] + 1).zfill(2))
@@ -1368,34 +1505,38 @@ class Game:
                   11, C["cyan"], "midtop", True)
 
     def draw_archive(self):
-        collected = [m for m in self.memories if m["id"] in self.collected]
-        lines = [f"{m['id'] + 1:02d}  •  {m['title']}" for m in collected]
-        if not lines:
-            lines = ["Noch keine Erinnerungen geborgen.",
-                     "Suche nach schwebenden violetten Fragmenten."]
-        lines.append("")
-        lines.append("Geborgen: " + str(len(collected)) + " / 8")
-        self.draw_lines("ERINNERUNGSARCHIV", lines,
-                        "Was von Aetherfall übrig geblieben ist")
-
-    def draw_status(self):
-        minutes = int(self.play_time // 60)
-        seconds = int(self.play_time % 60)
+        cost = ("Wurzelquelle: 2 Holz · 1 Stein · 1 Kraut",
+                "Mondhain-Schrein: 2 Holz · 2 Steine · 1 Kraut · 1 Samen",
+                "Sonnenhain-Altar: 3 Holz · 2 Steine · 1 Kraut · 1 Samen")
         lines = [
-            "SIGNALANKER       " + str(len(self.activated)) + " / 6",
-            "ERINNERUNGEN      " + str(len(self.collected)) + " / 8",
-            "ERKUNDETE STRECKE " + f"{self.distance / 1000:.1f}" + " km",
-            "EXPEDITIONSZEIT   " + f"{minutes:02d}:{seconds:02d}",
+            "DEIN AUFTRAG",
+            "Sammle Naturmaterialien und erwecke die drei Waldschreine.",
+            "Danach öffnet sich der Pfad zum Herzbaum im Osten.",
             "",
-            "Aktiviere alle Signalanker.",
-            "Finde die acht Erinnerungen.",
-            "Erreiche danach das Tor im Osten.",
+            "BENÖTIGTE GABEN",
+            *cost,
             "",
-            "F5  •  SPIELSTAND SICHERN",
+            "TIPP: Material findest du auf Lichtungen, an Felsen und im Moos.",
+            "E  ·  SAMMELN UND REPARIEREN",
+            "M  ·  WALDKARTE     TAB  ·  INVENTAR"
         ]
-        self.draw_lines("EXPEDITIONSLOG", lines,
-                        "Dein Fortschritt wird automatisch gesichert.")
-
+        self.draw_lines("WALDTAGEBUCH", lines,
+                        "Die Seiten füllen sich, während du den Wald erkundest.")
+    def draw_status(self):
+        lines = [
+            "DEIN RUCKSACK",
+            "HOLZ          " + str(self.resources["wood"]),
+            "STEINE        " + str(self.resources["stone"]),
+            "KRÄUTER       " + str(self.resources["herb"]),
+            "LICHT-SAMEN   " + str(self.resources["seed"]),
+            "",
+            "SCHREINE      " + str(len(self.activated)) + " / 3",
+            "MATERIALIEN   " + str(len(self.collected)) + " / " + str(len(self.gather_nodes)),
+            "ZEIT          " + f"{int(self.play_time // 60):02d}:{int(self.play_time % 60):02d}",
+            "",
+            "F5  ·  SPIELSTAND SICHERN"
+        ]
+        self.draw_lines("INVENTAR", lines, "Dein Rucksack und dein Fortschritt.")
     def draw(self):
         if self.state == "intro":
             self.draw_intro()
@@ -1454,6 +1595,235 @@ class Game:
                     "Die Welt beginnt sich zu erinnern.",
                     "Danke, dass du AETHERFALL gespielt hast.",
                     "ENTER  •  NEUE EXPEDITION",
+                ], "DIE EXPEDITION IST ABGESCHLOSSEN")
+
+    def draw_slider(self, label, key, value, x, y, width):
+        self.text(self.screen, label, (x, y - int(25 * self.ui_scale)),
+                  11, (230, 229, 196), bold=True)
+        track = pygame.Rect(x, y, width, max(7, int(10 * self.ui_scale)))
+        pygame.draw.rect(self.screen, (36, 54, 37), track, border_radius=6)
+        fill = track.copy()
+        fill.width = int(track.width * value)
+        pygame.draw.rect(self.screen, (164, 185, 116), fill, border_radius=6)
+        knob_x = track.x + int(track.w * value)
+        pygame.draw.circle(self.screen, (225, 222, 178), (knob_x, track.centery), int(9 * self.ui_scale))
+        pygame.draw.circle(self.screen, (79, 99, 57), (knob_x, track.centery), int(9 * self.ui_scale), 2)
+        self.text(self.screen, str(int(value * 100)) + "%", (track.right + int(18 * self.ui_scale),
+                  track.centery), 10, (226, 226, 195), "midleft")
+        self.settings_widgets[key] = pygame.Rect(track.x - 8, track.y - int(18 * self.ui_scale),
+                                                  track.w + 16, int(46 * self.ui_scale))
+
+    def draw_settings(self):
+        self.draw_menu_art()
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        shade = rgba_surface((w, h))
+        shade.fill((5, 12, 7, 172))
+        self.screen.blit(shade, (0, 0))
+        panel_w = min(int(760 * scale), w - 50)
+        panel_h = min(int(620 * scale), h - 40)
+        rect = pygame.Rect((w - panel_w) // 2, (h - panel_h) // 2, panel_w, panel_h)
+        self.panel(rect, 246, (151, 166, 111))
+        self.text(self.screen, "EINSTELLUNGEN", (w // 2, rect.y + int(32 * scale)),
+                  25, (231, 230, 194), "midtop", True)
+        self.text(self.screen, "Stelle Musik, Effekte und Spielkomfort ein.",
+                  (w // 2, rect.y + int(72 * scale)), 10,
+                  (198, 208, 174), "midtop")
+        self.settings_widgets = {}
+        slider_x = rect.x + int(90 * scale)
+        slider_w = rect.width - int(220 * scale)
+        self.draw_slider("MUSIKLAUTSTÄRKE", "music", self.audio.music_volume,
+                         slider_x, rect.y + int(155 * scale), slider_w)
+        self.draw_slider("SOUND-EFFEKTE", "sfx", self.audio.sfx_volume,
+                         slider_x, rect.y + int(245 * scale), slider_w)
+
+        row_y = rect.y + int(330 * scale)
+        mute_rect = pygame.Rect(slider_x, row_y, int(235 * scale), int(46 * scale))
+        tut_rect = pygame.Rect(slider_x + int(250 * scale), row_y,
+                               int(220 * scale), int(46 * scale))
+        full_rect = pygame.Rect(slider_x + int(485 * scale), row_y,
+                                int(150 * scale), int(46 * scale))
+        self.draw_button("TON " + ("AN" if not self.audio.muted else "AUS"),
+                         mute_rect, selected=self.audio.muted)
+        self.draw_button("TUTORIAL " + ("AN" if self.tutorial else "AUS"),
+                         tut_rect, selected=self.tutorial)
+        self.draw_button("VOLLBILD " + ("AN" if self.fullscreen else "AUS"),
+                         full_rect, selected=self.fullscreen)
+        self.settings_widgets.update({"mute": mute_rect, "tutorial": tut_rect,
+                                      "fullscreen": full_rect})
+
+        test_rect = pygame.Rect(slider_x, rect.bottom - int(112 * scale),
+                                int(250 * scale), int(48 * scale))
+        back_rect = pygame.Rect(rect.right - int(205 * scale),
+                                rect.bottom - int(112 * scale),
+                                int(150 * scale), int(48 * scale))
+        self.draw_button("TESTTON", test_rect, selected=False)
+        self.draw_button("ZURÜCK", back_rect, selected=False)
+        self.settings_widgets.update({"test": test_rect, "back": back_rect})
+        status = self.audio.status
+        self.text(self.screen, status[:88], (slider_x, rect.bottom - int(44 * scale)),
+                  9, (205, 208, 177))
+
+    def draw_loading(self):
+        self.draw_menu_art()
+        w, h = self.screen.get_size()
+        shade = rgba_surface((w, h))
+        shade.fill((4, 12, 6, 165))
+        self.screen.blit(shade, (0, 0))
+        self.text(self.screen, "DIE WELT ERWACHT", (w // 2, int(h * .42)),
+                  22, (234, 232, 190), "midtop", True)
+        lines = ("Die Wege werden sichtbar ...", "Der Wald erinnert sich ...",
+                 "Die Schreine warten ...")
+        line = lines[min(2, int(self.loading_t * 1.8))]
+        self.text(self.screen, line, (w // 2, int(h * .50)),
+                  11, (212, 218, 177), "midtop")
+        bar = pygame.Rect(w // 2 - int(180 * self.ui_scale),
+                          int(h * .61), int(360 * self.ui_scale), int(8 * self.ui_scale))
+        pygame.draw.rect(self.screen, (35, 52, 35), bar, border_radius=4)
+        fill = bar.copy()
+        fill.width = int(bar.width * clamp(self.loading_t / 1.65, 0, 1))
+        pygame.draw.rect(self.screen, (174, 187, 123), fill, border_radius=4)
+
+    def finish_loading(self):
+        self.center_camera()
+        if self.loading_action == "new" and self.tutorial and not self.tutorial_done:
+            self.tutorial_page = 0
+            self.state = "tutorial"
+        else:
+            self.state = "playing"
+        self.timer = 0.0
+
+    def draw_tutorial(self):
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        shade = rgba_surface((w, h))
+        shade.fill((3, 10, 5, 145))
+        self.screen.blit(shade, (0, 0))
+        panel_w = min(int(740 * scale), w - 48)
+        panel_h = min(int(480 * scale), h - 48)
+        rect = pygame.Rect((w - panel_w) // 2, (h - panel_h) // 2,
+                           panel_w, panel_h)
+        self.panel(rect, 248, (164, 177, 119))
+        pages = [
+            ("WILLKOMMEN IM AETHERWALD",
+             "Der Wald hat sein Herz verloren. Du sollst seine drei alten Schreine wieder erwecken.",
+             "BEWEGUNG", "WASD oder Pfeiltasten  ·  SHIFT zum Sprinten"),
+            ("SAMMLE, WAS DIE NATUR SCHENKT",
+             "Auf Lichtungen findest du Äste, Steine, Kräuter und seltene Licht-Samen.",
+             "SAMMELN", "Geh nahe heran und drücke E."),
+            ("ERWECKE DIE WALDSCHREINE",
+             "Jeder Schrein braucht bestimmte Materialien. Prüfe deinen Rucksack mit TAB.",
+             "REPARIEREN", "Stelle dich an einen Schrein und drücke E."),
+            ("FINDE DEN HERZBAUM",
+             "Wenn alle drei Schreine erwacht sind, führt dich der Pfad zum Herzbaum im Osten.",
+             "ERKUNDEN", "M öffnet die Karte  ·  J das Waldtagebuch  ·  F5 speichert")
+        ]
+        title, body, tag, controls = pages[self.tutorial_page]
+        self.text(self.screen, "DEIN ERSTES KAPITEL  ·  " + str(self.tutorial_page + 1) + " / 4",
+                  (rect.x + int(42 * scale), rect.y + int(34 * scale)),
+                  9, (202, 211, 168), bold=True)
+        self.text(self.screen, title, (rect.centerx, rect.y + int(86 * scale)),
+                  22, (239, 234, 196), "midtop", True)
+        self.text(self.screen, body, (rect.centerx, rect.y + int(165 * scale)),
+                  12, (221, 224, 197), "midtop")
+        self.text(self.screen, tag, (rect.centerx, rect.y + int(235 * scale)),
+                  10, (190, 204, 146), "midtop", True)
+        self.text(self.screen, controls, (rect.centerx, rect.y + int(272 * scale)),
+                  11, (236, 232, 199), "midtop")
+        for i in range(4):
+            colour = (211, 207, 153) if i == self.tutorial_page else (81, 103, 69)
+            pygame.draw.circle(self.screen, colour,
+                               (rect.centerx - int(24 * scale) + i * int(16 * scale),
+                                rect.y + int(345 * scale)), int(4 * scale))
+        next_rect = pygame.Rect(rect.right - int(220 * scale), rect.bottom - int(82 * scale),
+                                int(174 * scale), int(48 * scale))
+        skip_rect = pygame.Rect(rect.x + int(44 * scale), rect.bottom - int(82 * scale),
+                                int(160 * scale), int(48 * scale))
+        self.draw_button("LOS GEHT'S" if self.tutorial_page == 3 else "WEITER",
+                         next_rect, selected=True)
+        self.draw_button("ÜBERSPRINGEN", skip_rect)
+        self.tutorial_widgets = {"next": next_rect, "skip": skip_rect}
+
+    def draw_pause(self):
+        w, h = self.screen.get_size()
+        scale = self.ui_scale
+        shade = rgba_surface((w, h))
+        shade.fill((3, 10, 5, 160))
+        self.screen.blit(shade, (0, 0))
+        panel_w = min(int(570 * scale), w - 50)
+        panel_h = int(455 * scale)
+        rect = pygame.Rect((w - panel_w) // 2, (h - panel_h) // 2,
+                           panel_w, panel_h)
+        self.panel(rect, 248, (158, 168, 112))
+        self.text(self.screen, "PAUSE", (w // 2, rect.y + int(35 * scale)),
+                  27, (239, 235, 198), "midtop", True)
+        self.text(self.screen, "Deine Expedition ist angehalten.",
+                  (w // 2, rect.y + int(82 * scale)),
+                  11, (208, 214, 177), "midtop")
+        keys = (("resume", "WEITER", "Zurück in den Wald"),
+                ("save", "SPIELSTAND SICHERN", "Fortschritt speichern"),
+                ("settings", "EINSTELLUNGEN", "Lautstärke und Anzeige"),
+                ("menu", "HAUPTMENÜ", "Zurück zum Titelbild"))
+        self.pause_widgets = {}
+        top = rect.y + int(130 * scale)
+        for i, (key, label, subtitle) in enumerate(keys):
+            r = pygame.Rect(rect.x + int(58 * scale), top + i * int(68 * scale),
+                            rect.width - int(116 * scale), int(55 * scale))
+            self.pause_widgets[key] = r
+            self.draw_button(label, r, selected=(r.collidepoint(self.mouse)), subtitle=subtitle)
+
+    def render(self):
+        if self.state == "intro":
+            self.draw_intro()
+        elif self.state == "loading":
+            self.draw_loading()
+        elif self.state == "menu":
+            self.menu()
+        elif self.state == "settings":
+            self.draw_settings()
+        elif self.state == "controls":
+            self.menu()
+            self.draw_lines("STEUERUNG", [
+                "WASD / PFEILTASTEN  ·  BEWEGEN",
+                "SHIFT  ·  SPRINTEN",
+                "E  ·  SAMMELN, REPARIEREN UND SPRECHEN",
+                "TAB  ·  INVENTAR",
+                "M  ·  WALDKARTE",
+                "J  ·  WALDTAGEBUCH",
+                "F5  ·  SPEICHERN",
+                "ESC  ·  PAUSE",
+                "F11  ·  VOLLBILD UMSCHALTEN",
+            ], "Die wichtigsten Dinge liegen direkt im Spiel.")
+        elif self.state == "credits":
+            self.menu()
+            self.draw_lines("CREDITS", [
+                "KONZEPT, CODE UND PROZEDURALE GRAFIK: NORTHSTAR INTERACTIVE",
+                "MUSIK UND SOUNDS: SIEHE AUDIO_CREDITS.MD",
+                "ENGINE: PYTHON + PYGAME-CE",
+                "DANKE, DASS DU AETHERFALL ERKUNDEST.",
+            ])
+        else:
+            self.draw_world()
+            self.draw_hud()
+            if self.state == "paused":
+                self.draw_pause()
+            elif self.state == "tutorial":
+                self.draw_tutorial()
+            elif self.state == "inventory":
+                self.draw_status()
+            elif self.state == "archive":
+                self.draw_archive()
+            elif self.state == "map":
+                self.draw_map()
+            elif self.state == "memory":
+                self.draw_memory_view()
+            elif self.state == "victory":
+                self.draw_lines("DAS WALDHERZ ERWACHT", [
+                    "Du hast die drei alten Waldschreine erneuert.",
+                    "Die Quellen fließen wieder und die Pfade werden sichtbar.",
+                    "Der Aetherwald erinnert sich an seine Zukunft.",
+                    "Danke, dass du AETHERFALL gespielt hast.",
+                    "ENTER  ·  NEUE REISE",
                 ], "DIE EXPEDITION IST ABGESCHLOSSEN")
 
     def set_fullscreen(self, enabled):
