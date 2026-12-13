@@ -217,6 +217,8 @@ class Game:
         self.particles = []
         self.fireflies = []
         self.glows = {}
+        self.glow_cache = {}
+        self.gradient_cache = {}
         self.scan_t = 0.0
         self.banner = ""
         self.banner_t = 0.0
@@ -285,10 +287,12 @@ class Game:
             self.glows[name] = glow
 
     def glow(self, point, name="cyan", scale=1.0):
-        surface = self.glows[name]
-        if scale != 1.0:
-            size = max(48, int(256 * scale))
-            surface = pygame.transform.smoothscale(self.glows[name], (size, size))
+        size = max(48, int(256 * scale))
+        key = (name, size)
+        if key not in self.glow_cache:
+            self.glow_cache[key] = (self.glows[name] if size == 256 else
+                                    pygame.transform.smoothscale(self.glows[name], (size, size)))
+        surface = self.glow_cache[key]
         x = int(point[0] - surface.get_width() / 2)
         y = int(point[1] - surface.get_height() / 2)
         self.screen.blit(surface, (x, y), special_flags=pygame.BLEND_RGBA_ADD)
@@ -534,12 +538,15 @@ class Game:
 
     def draw_gradient(self, surface, top, bottom):
         width, height = surface.get_size()
-        strip = pygame.Surface((1, height))
-        for y in range(height):
-            t = y / max(1, height - 1)
-            colour = tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3))
-            pygame.draw.line(strip, colour, (0, y), (0, y))
-        surface.blit(pygame.transform.scale(strip, (width, height)), (0, 0))
+        key = ((width, height), top, bottom)
+        if key not in self.gradient_cache:
+            strip = pygame.Surface((1, height))
+            for y in range(height):
+                t = y / max(1, height - 1)
+                colour = tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3))
+                strip.set_at((0, y), colour)
+            self.gradient_cache[key] = pygame.transform.scale(strip, (width, height))
+        surface.blit(self.gradient_cache[key], (0, 0))
 
     def draw_menu_art(self):
         surface = self.screen
@@ -688,10 +695,11 @@ class Game:
             if sx + rw < 0 or sy + rh < 0 or sx - rw > w or sy - rh > h:
                 continue
             base = ZONES[zone]["accent"]
-            alpha = 9 if zone != 2 else 12
-            patch = rgba_surface((rw * 2, rh * 2))
-            pygame.draw.ellipse(patch, (*base, alpha), patch.get_rect())
-            surface.blit(patch, (sx - rw, sy - rh))
+            floor = ZONES[zone]["floor"]
+            strength = 0.13 + (variant * 0.012)
+            tint = tuple(int(floor[i] * (1 - strength) + base[i] * strength)
+                         for i in range(3))
+            pygame.draw.ellipse(surface, tint, (sx - rw, sy - rh, rw * 2, rh * 2))
         # Worn paths connect the places the player is meant to discover.
         routes = [
             [(500, 1150), (440, 430), (820, 1770), (760, 970)],
@@ -908,8 +916,8 @@ class Game:
         pygame.draw.ellipse(self.screen, (12, 20, 30),
                             (x + 3 + stride, y + 21, 13, 6))
         # Backpack and fitted expedition coat.
-        pygame.draw.roundrect(self.screen, (54, 68, 77),
-                              (x - 14, y - 8 + bob, 28, 25), 6)
+        pygame.draw.rect(self.screen, (54, 68, 77),
+                         (x - 14, y - 8 + bob, 28, 25), border_radius=6)
         coat_shape = [(x - 12, y - 11 + bob), (x - 16, y + 11 + bob),
                       (x - 10, y + 20 + bob), (x + 10, y + 20 + bob),
                       (x + 16, y + 11 + bob), (x + 12, y - 11 + bob)]
