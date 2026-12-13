@@ -28,9 +28,9 @@ class Audio:
   self.ok=False; self.muted=False; self.volume=.55; self.sounds={}
   try:
    pygame.mixer.init(frequency=44100,size=-16,channels=2,buffer=512); self.ok=True
-   for name in ("button1","on","complete","beep_02","terminal_se","mission_clear_se"):
+   for name in ("button1","on","complete","beep_02","terminal_se","mission_clear_se","footstep00","footstep02","footstep06","footstep09"):
     for ext in (".ogg",".wav"):
-     p=AUDIO/"sfx"/(name+ext)
+     p=(AUDIO/"footsteps"/(name+".ogg")) if name.startswith("footstep") else (AUDIO/"sfx"/(name+ext))
      if p.exists():
       try: self.sounds[name]=pygame.mixer.Sound(str(p)); break
       except pygame.error: pass
@@ -88,7 +88,7 @@ class Game:
    {"pos":(2440,1440),"name":"WÄCHTER","line":"Das letzte Tor öffnet sich nur mit allen sechs Signalen."}]
   self.activated=set(); self.collected=set(); self.read=set(); self.obstacles=[]; self.decor=[]
   self.particles=[]; self.scan_t=0; self.banner=""; self.banner_t=0; self.tutorial_step=0
-  self.tutorial_done=False; self.tutorial=True; self.show_fps=False; self.play_time=0; self.distance=0
+  self.tutorial_done=False; self.tutorial=True; self.show_fps=False; self.play_time=0; self.distance=0; self.footstep_t=0
   self.make_world(); self.load(quiet=True)
  def font(self,n,b=False):
   k=(n,b)
@@ -161,7 +161,7 @@ class Game:
    bx=pygame.Rect(nx-14,oy-12,28,24);by=pygame.Rect(ox-14,ny-12,28,24)
    if not any(o["rect"].colliderect(bx) for o in self.obstacles):p["x"]=nx
    if not any(o["rect"].colliderect(by) for o in self.obstacles):p["y"]=ny
-  p["face"]=(dx,dy);p["walk"]+=dt*(12 if sprint else 8);self.distance+=speed*dt
+  p["face"]=(dx,dy);p["walk"]+=dt*(12 if sprint else 8);self.distance+=speed*dt\n  self.footstep_t-=dt\n  if self.footstep_t<=0:\n   self.audio.play(random.choice(("footstep00","footstep02","footstep06","footstep09")))\n   self.footstep_t=.36 if sprint else .48
  def update(self,dt):
   self.timer+=dt
   if self.state=="intro" and self.timer>7:self.state="menu";self.timer=0
@@ -176,7 +176,7 @@ class Game:
    if self.tutorial_step==0 and self.distance>80:self.tutorial_step=1
    elif self.tutorial_step==1 and self.scan_t>0:self.tutorial_step=2
    elif self.tutorial_step==2 and self.activated:self.tutorial_step=3
-   elif self.tutorial_step==3 and self.collected:self.tutorial_step=4
+   elif self.tutorial_step==3 and self.collected:self.tutorial_step=4\n  if self.tutorial_step>=4:self.tutorial_done=True
  def draw_world(self):
   s=self.screen;w,h=s.get_size();cx,cy=self.camera;s.fill(C["bg"])
   for z in ZONES:
