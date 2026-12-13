@@ -1928,40 +1928,66 @@ class Game:
     def draw_minimap(self):
         w, h = self.screen.get_size()
         scale = self.ui_scale
-        box_w = int(206 * scale)
-        box_h = int(142 * scale)
+        box_w = int(230 * scale)
+        box_h = int(154 * scale)
         x = w - box_w - int(22 * scale)
         y = h - box_h - int(22 * scale)
-        self.panel((x, y, box_w, box_h), 222, (143, 157, 104))
+        self.panel((x, y, box_w, box_h), 232, (143, 157, 104))
         inner = pygame.Rect(x + 12, y + 25, box_w - 24, box_h - 38)
-        pygame.draw.rect(self.screen, (20, 38, 27), inner, border_radius=6)
-        colours = ((47, 82, 49), (66, 80, 55), (45, 76, 69))
+        colours = ((48, 82, 49), (70, 82, 57), (43, 76, 70))
         for index, zone in enumerate(ZONES):
             left = inner.x + int(inner.w * zone["x"] / WORLD[0])
             width = max(1, int(inner.w * zone["w"] / WORLD[0]))
             pygame.draw.rect(self.screen, colours[index], (left, inner.y, width, inner.h))
-        stream_x = inner.x + int(inner.w * .55)
-        pygame.draw.line(self.screen, (68, 116, 113), (stream_x, inner.y + 8),
-                         (stream_x - 8, inner.bottom - 8), 3)
-        pygame.draw.line(self.screen, (151, 139, 96), (inner.x + 14, inner.centery),
-                         (inner.right - 12, inner.centery - 2), 2)
+        for band in range(7):
+            py = inner.y + int((band + .5) * inner.h / 7)
+            points = []
+            for step in range(25):
+                px = inner.x + int(step * (inner.w - 1) / 24)
+                wave = int(math.sin(step * .43 + band) * 2)
+                points.append((px, py + wave))
+            pygame.draw.lines(self.screen, (81, 109, 72), False, points, 1)
+
+        def mini_project(position):
+            return (inner.x + int(position[0] / WORLD[0] * inner.w),
+                    inner.y + int(position[1] / WORLD[1] * inner.h))
+
+        river = []
+        for wy in range(120, WORLD[1] - 80, 45):
+            wx = 1740 + math.sin(wy * .0035) * 118 + math.sin(wy * .009) * 28
+            river.append(mini_project((wx, wy)))
+        pygame.draw.lines(self.screen, (34, 61, 58), False, river, 4)
+        pygame.draw.lines(self.screen, (92, 143, 127), False, river, 2)
+        route = [(500, 1150), (620, 540), (920, 1020), (1560, 1540),
+                 (1850, 1130), (2580, 650), (2800, 1050), (3100, 1150)]
+        route_points = [mini_project(point) for point in route]
+        pygame.draw.lines(self.screen, (43, 48, 35), False, route_points, 5)
+        pygame.draw.lines(self.screen, (185, 157, 105), False, route_points, 2)
+
         for shrine in self.beacons:
-            bx = inner.x + int(shrine["pos"][0] / WORLD[0] * inner.w)
-            by = inner.y + int(shrine["pos"][1] / WORLD[1] * inner.h)
-            colour = (206, 207, 143) if shrine["id"] in self.activated else (183, 162, 107)
-            pygame.draw.circle(self.screen, (18, 34, 22), (bx, by), 5)
-            pygame.draw.circle(self.screen, colour, (bx, by), 3)
-        if self.scan_t > 0:
-            for node in self.gather_nodes:
-                if node["type"] == "echo" and node["id"] not in self.collected:
-                    ex = inner.x + int(node["pos"][0] / WORLD[0] * inner.w)
-                    ey = inner.y + int(node["pos"][1] / WORLD[1] * inner.h)
-                    pygame.draw.circle(self.screen, (160, 224, 228), (ex, ey), 4)
-        px = inner.x + int(self.player["x"] / WORLD[0] * inner.w)
-        py = inner.y + int(self.player["y"] / WORLD[1] * inner.h)
-        pygame.draw.circle(self.screen, (235, 230, 191), (px, py), 4)
-        pygame.draw.circle(self.screen, (41, 52, 35), (px, py), 6, 1)
-        self.text(self.screen, "WALDKARTE", (x + 13, y + 7), 9,
+            bx, by = mini_project(shrine["pos"])
+            colour = (232, 215, 151) if shrine["id"] in self.activated else (199, 171, 111)
+            pygame.draw.circle(self.screen, (21, 37, 27), (bx, by), 6)
+            pygame.draw.circle(self.screen, colour, (bx, by), 4, 2)
+        for npc in self.npcs:
+            nx, ny = mini_project(npc["pos"])
+            pygame.draw.circle(self.screen, (136, 194, 180), (nx, ny), 2)
+        for node in self.gather_nodes:
+            if node["type"] != "echo":
+                continue
+            if node["id"] not in self.collected and self.scan_t <= 0:
+                continue
+            ex, ey = mini_project(node["pos"])
+            pygame.draw.circle(self.screen, (165, 226, 225), (ex, ey), 3)
+
+        px, py = mini_project((self.player["x"], self.player["y"]))
+        pulse = 4 + int(1.5 * math.sin(self.elapsed * 5))
+        pygame.draw.circle(self.screen, (243, 237, 199), (px, py), pulse + 2, 1)
+        pygame.draw.circle(self.screen, (255, 247, 215), (px, py), 2)
+        fx, fy = self.player["face"]
+        pygame.draw.line(self.screen, (255, 242, 194), (px, py),
+                         (px + int(fx * 7), py + int(fy * 7)), 1)
+        self.text(self.screen, "ATLAS  ·  M", (x + 13, y + 7), 9,
                   (213, 214, 174), bold=True)
     def draw_hud(self):
         w, h = self.screen.get_size()
@@ -2440,7 +2466,7 @@ class Game:
             ("DIE STILLE IST NICHT NATÜRLICH",
              "Der Aetherwald hat seine Erinnerung verloren. Drei Resonanzschreine halten ihn zusammen. Du bist hier, um herauszufinden, was geschehen ist.",
              "DEIN AUFTRAG", "Finde vier Echosplitter und erwecke alle drei Schreine."),
-            ("FOLGE DEN ECHOSPuren",
+            ("FOLGE DEN ECHO-SPUREN",
              "Die Splitter liegen versteckt in den drei Regionen. Drücke Q, um ihre Spuren kurz aufzudecken. Der Impuls lädt danach wieder auf.",
              "ECHOSUCHER", "Q  ·  6 Sekunden sichtbar  ·  14 Sekunden Abklingzeit"),
             ("PRÄGE DIR DIE RUNEN EIN",
