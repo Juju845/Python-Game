@@ -32,18 +32,23 @@ from panda3d.core import (
     CardMaker, PNMImage, Texture, AntialiasAttrib, SamplerState,
     TexGenAttrib, TextureStage, NodePath,
 )
-from direct.showbase.ShowBase import ShowBase
-from direct.gui.DirectGui import DirectFrame, DirectButton, DirectSlider
-from direct.gui import DirectGuiGlobals as DGG
-from direct.gui.OnscreenText import OnscreenText
 
+# Grafik-Konfiguration vor dem Laden des Panda3D-Fensters festlegen.
+# Explizit den normalen Panda3D-OpenGL-Renderer verwenden und MSAA
+# vorerst deaktivieren, um Probleme bei der GLX-Fenstererstellung zu vermeiden.
+loadPrcFileData("", "load-display pandagl")
 loadPrcFileData("", "window-title AETHERFALL: THE LAST SIGNAL")
 loadPrcFileData("", "win-size 1366 768")
 loadPrcFileData("", "sync-video true")
 loadPrcFileData("", "show-frame-rate-meter false")
-loadPrcFileData("", "framebuffer-multisample 1")
-loadPrcFileData("", "multisamples 4")
+loadPrcFileData("", "framebuffer-multisample 0")
+loadPrcFileData("", "multisamples 0")
 loadPrcFileData("", "notify-level warning")
+
+from direct.showbase.ShowBase import ShowBase
+from direct.gui.DirectGui import DirectFrame, DirectButton, DirectSlider
+from direct.gui import DirectGuiGlobals as DGG
+from direct.gui.OnscreenText import OnscreenText
 
 
 # =============================================================================
