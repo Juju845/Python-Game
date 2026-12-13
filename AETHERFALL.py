@@ -1036,7 +1036,7 @@ class Game:
             self.trial_phase = "success"
             self.state = "playing"
             self.trial_shrine = None
-            self.show_banner(shrine["name"].upper() + " ERWACHT  ·  " +
+            self.notice(shrine["name"].upper() + " ERWACHT  ·  " +
                              str(len(self.activated)) + "/3 RESONANZEN", 4.0)
             self.audio.play("complete")
             self.burst(shrine["pos"], (169, 205, 132), 42, 0.8)
