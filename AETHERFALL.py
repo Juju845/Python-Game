@@ -434,6 +434,7 @@ class Game:
         self.trial_input = []
         self.trial_widgets = {}
         self.map_focus = 0
+        self.map_landmark_focus = None
         self.map_pin_rects = {}
         self.map_row_rects = {}
         self.read = set()
@@ -2307,8 +2308,9 @@ class Game:
         target = self.nearest()
         if target and target[0] < 118:
             _, kind, obj = target
-            action = {"resource": "SAMMELN", "shrine": "RESONANZ STARTEN",
-                      "npc": "SPRECHEN", "heart": "ZUM HERZBAUM"}.get(kind, "INTERAGIEREN")
+            action = {"resource": "SAMMELN", "landmark": "ORT ENTDECKEN",
+                      "shrine": "RESONANZ STARTEN", "npc": "SPRECHEN",
+                      "heart": "ZUM HERZBAUM"}.get(kind, "INTERAGIEREN")
             name = obj.get("name", "")
             if kind == "resource":
                 name = {"wood": "Ast", "stone": "Stein", "herb": "Waldkraut",
@@ -2481,6 +2483,9 @@ class Game:
             pygame.draw.circle(self.screen, colour, point, 5, 2)
             if not discovered:
                 self.text(self.screen, "?", point, 8, (224, 229, 190), "center", True)
+            else:
+                self.text(self.screen, landmark["name"], (point[0] + 8, point[1] - 5),
+                          7, (235, 228, 185), "midleft", True)
             self.map_landmark_rects[landmark["id"]] = pygame.Rect(point[0] - 9, point[1] - 9, 18, 18)
 
         for npc in self.npcs:
@@ -2561,6 +2566,20 @@ class Game:
         daemmerhain_found = len(self.discovered_landmarks)
         self.text(self.screen, f"DÄMMERHAIN-GEHEIMNISSE: {daemmerhain_found}/3 ENTDECKT",
                   (side.x + 22, info_y + 94), 10, (210, 218, 172), "topleft", True)
+        if self.map_landmark_focus is not None:
+            selected_landmark = next((item for item in self.landmarks
+                                      if item["id"] == self.map_landmark_focus), None)
+            if selected_landmark:
+                known = selected_landmark["id"] in self.discovered_landmarks
+                self.text(self.screen, "MARKIERTER ENTDECKUNGSORT",
+                          (side.x + 22, info_y + 119), 9, (190, 204, 157), "topleft", True)
+                place_name = selected_landmark["name"] if known else "UNBEKANNTER WALDORT"
+                self.text(self.screen, place_name, (side.x + 22, info_y + 137),
+                          12, (237, 232, 198), "topleft", True)
+                description = (selected_landmark["lore"] if known
+                               else "Erkunde diese Stelle in Dämmerhain und drücke E.")
+                self.text(self.screen, description[:62], (side.x + 22, info_y + 158),
+                          9, (190, 205, 171), "topleft")
         if side.bottom - info_y > 132:
             legend_y = side.bottom - 72
             pygame.draw.circle(self.screen, (239, 233, 190), (side.x + 26, legend_y + 3), 5, 2)
@@ -2569,8 +2588,8 @@ class Game:
             self.text(self.screen, "Schrein", (side.x + 108, legend_y - 5), 10, C["white"], "topleft")
             pygame.draw.circle(self.screen, (150, 203, 195), (side.x + 193, legend_y + 3), 4)
             self.text(self.screen, "NPC", (side.x + 205, legend_y - 5), 10, C["white"], "topleft")
-            self.text(self.screen, "Helle Rauten: gefundene Echos",
-                      (side.x + 22, legend_y + 25), 10, (187, 204, 176), "topleft")
+            self.text(self.screen, "Rauten: Echos  ·  Kreise: Entdeckungsorte",
+                      (side.x + 22, legend_y + 25), 9, (187, 204, 176), "topleft")
 
         self.text(self.screen, "M / ESC  ·  KARTE SCHLIESSEN     KLICK  ·  ZIEL AUSWÄHLEN",
                   (w // 2, h - 28), 11, (201, 211, 180), "midtop", True)
@@ -2579,11 +2598,18 @@ class Game:
         for shrine_id, rect in self.map_row_rects.items():
             if rect.collidepoint(position):
                 self.map_focus = shrine_id
+                self.map_landmark_focus = None
+                self.audio.play("button1")
+                return
+        for landmark_id, rect in self.map_landmark_rects.items():
+            if rect.collidepoint(position):
+                self.map_landmark_focus = landmark_id
                 self.audio.play("button1")
                 return
         for shrine_id, rect in self.map_pin_rects.items():
             if rect.collidepoint(position):
                 self.map_focus = shrine_id
+                self.map_landmark_focus = None
                 self.audio.play("button1")
                 return
     def draw_memory_view(self):
