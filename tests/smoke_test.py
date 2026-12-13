@@ -18,6 +18,16 @@ game = Game()
 assert len(game.beacons) == 6
 assert len(game.memories) == 8
 
+# Render every major screen once to catch layout/rendering regressions.
+for screen in ("intro", "menu", "settings", "controls", "credits",
+               "playing", "paused", "inventory", "archive", "map", "victory"):
+    game.state = screen
+    game.draw()
+
+game.state = "memory"
+game.active_memory = game.memories[0]
+game.draw()
+
 game.state = "playing"
 game.draw()
 game.update(1 / 60)
