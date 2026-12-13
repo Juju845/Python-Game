@@ -1216,7 +1216,7 @@ class Game:
         target_vy = dy * speed if has_input else 0.0
 
         # A little acceleration and drag make starts, stops and direction changes feel natural.
-        response = min(1.0, dt * (8.5 if has_input else 10.5))
+        response = 1.0 - math.exp(-(8.5 if has_input else 10.5) * dt)
         player["vx"] = player.get("vx", 0.0) + (target_vx - player.get("vx", 0.0)) * response
         player["vy"] = player.get("vy", 0.0) + (target_vy - player.get("vy", 0.0)) * response
         velocity = math.hypot(player["vx"], player["vy"])
