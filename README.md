@@ -1,6 +1,6 @@
 # AETHERFALL: Das Flüstern des Waldes
 
-AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.2 expands the forest expedition: gather materials, restore three ancient shrines, uncover four hidden echo fragments and awaken the Heart Tree.
+AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.3 turns the forest into an exploration and memory-puzzle adventure: trace four echoes, master three rune sequences and restore the Heart Tree.
 
 ## Start the game
 
@@ -18,26 +18,24 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 ## The new adventure
 
 - Explore three connected forest regions: Dämmerhain, Moosruinen and Nebelsee.
-- Gather wood, stones, herbs and rare light seeds.
-- Repair the Wurzelquelle, Mondhain-Schrein and Sonnenhain-Altar using increasingly demanding material offerings.
-- Search for four hidden echo fragments scattered across all three regions.
-- Use the Echosucher to reveal nearby echo locations for a few seconds; it has a cooldown.
-- Meet Mira, Elian and the Waldhüter for clues about the forest.
-- Awaken the Heart Tree only after restoring all three shrines and recovering all four echoes.
-- Explore with sprint stamina, narrower trunk collision, clearer routes, collectible materials and a resource pouch.
+- Explore three distinct regions: Dämmerhain, Moosruinen and Nebelsee.
+- Use the Echosucher to reveal four hidden memory fragments. The fragments are placed regionally: one in Dämmerhain, two in Moosruinen and one at Nebelsee.
+- Bring each region's echoes to its Resonance Shrine. The shrines no longer require piles of gathered materials.
+- Each shrine starts a rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences grow from three to four to five symbols.
+- Speak with Mira, Elian and the Waldhüter for clues.
+- Restore all three shrines to wake the Heart Tree.
+- Wood, stone, herbs and light seeds remain as optional discoveries, not mandatory crafting chores.
 
 ## Interface and presentation
 
 - Fullscreen by default, with a smoother camera and a more natural forest palette.
-- Cinematic intro with larger story text, a pulsing forest-heart sigil and a clearer title reveal.
-- Visible character faces and larger NPC dialogue panels with portraits and wrapped text.
-- Softer landmark lighting, glowing echo crystals and a timed scanner reveal.
-- Clearer paths and small collision shapes at tree trunks rather than invisible blocks around the whole canopy.
-- Reworked title screen with mouse-hover and clickable buttons.
-- Clickable pause screen, settings screen and tutorial cards.
-- Four-page guided tutorial with next/skip controls.
-- Compact HUD with shrine and echo progress, stamina, material counts, interaction prompts and minimap.
-- Drawn world map and expedition journal.
+- New studio ident: **NORTHSTAR INTERACTIVE** appears in a large animated logo reveal with an original cinematic intro theme before the AETHERFALL title.
+- New topographic Atlas with region names, the winding river, actual footpaths, shrine and NPC markers, player direction and selectable shrine objectives.
+- The in-game minimap now follows the same river and route layout.
+- Five-page onboarding explains the story, echo scanner, rune trials, Atlas and optional discoveries.
+- Rune-trial screen with four distinct symbols, sequence playback, keyboard and mouse input, and retry after a mistake.
+- Visible character faces and large NPC dialogue panels with portraits.
+- Soft landmark lighting, glowing echo crystals and temporary scanner reveals.
 
 ## Audio
 
@@ -52,9 +50,10 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 | WASD / arrow keys | Move |
 | Shift | Sprint |
 | Q | Echosucher: reveal hidden echoes briefly |
-| E | Gather, repair or talk |
+| E | Gather, talk or start a shrine trial |
+| Arrow keys | Repeat the rune sequence during shrine trials |
 | Tab | Inventory |
-| M | World map |
+| M | Open the Atlas |
 | J | Forest journal |
 | F5 | Save |
 | F3 | FPS counter |
@@ -63,17 +62,17 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 | F11 | Toggle fullscreen / windowed mode |
 | Mouse | Click menu, pause and tutorial buttons; drag audio sliders |
 
-The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second cooldown). **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
+The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second cooldown). At a shrine, press **E** after finding the required regional echoes. Memorise the lit rune sequence and repeat it with the arrow keys or mouse. **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
 
 ## Saves
 
-- Game progress: `~/.aetherfall_reforged.json` (version 6)
+- Game progress: `~/.aetherfall_reforged.json` (version 7)
 - Settings: `~/.aetherfall_settings.json`
 
-The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0 (save version 5) keeps restored shrines and your material stash, but resets old collected-node IDs because the forest layout and gathering points changed. New 4.2 saves store echo progress as version 6.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.3 saves store completed trials and echo progress as version 7.
 
 ## Automated checks and status
 
-GitHub Actions runs a Python syntax check and a headless game smoke test. These verify startup, screen rendering, mouse navigation, the NPC dialogue panel, Echosucher reveal, audio-slider values, gathering, echo collection, shrine repair, save/load and the final unlock sequence.
+GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the animated intro, menu navigation, Atlas rendering and clickable objectives, tutorial, NPC dialogue, Echosucher, echo placement, rune-trial sequence playback and input, save/load migration and final unlock.
 
 This is a new playable foundation, not yet a finished commercial/Steam release. It still needs a real playtest on the target Ubuntu PC, visual tuning on the actual display, and confirmation that the selected Linux audio output is audible.
