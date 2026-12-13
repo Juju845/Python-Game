@@ -1,4 +1,4 @@
-"""Headless smoke test for AETHERFALL 4.4."""
+"""Headless smoke test for AETHERFALL 4.5."""
 import json
 import os
 import tempfile
@@ -18,6 +18,11 @@ from AETHERFALL import Game, SAVE
 game = Game()
 assert len(game.beacons) == 3
 assert len(game.landmarks) == 3
+assert len(game.caves) == 2
+assert len(game.secret_caches) == 3
+assert len(game.animals) >= 15
+assert game.caves[0]["sequence"] == (1, 0, 2)
+assert game.caves[1]["sequence"] == (2, 3, 1)
 assert len([m for m in game.ground_marks if m['zone'] == 0]) == 120
 assert len([m for m in game.ground_marks if m['zone'] == 1]) == 120
 assert len([m for m in game.ground_marks if m['zone'] == 2]) == 120
@@ -69,6 +74,7 @@ game.render()
 assert set(game.map_pin_rects) == {0, 1, 2}
 assert set(game.map_row_rects) == {0, 1, 2}
 assert set(game.map_landmark_rects) == {0, 1, 2}
+assert set(game.map_cave_rects) == {0, 1}
 game.click_map(game.map_row_rects[1].center)
 assert game.map_focus == 1
 game.click_map(game.map_landmark_rects[0].center)
@@ -84,6 +90,76 @@ assert game.resources["seed"] == 1
 game.save(quiet=True)
 game.load(quiet=True)
 assert landmark["id"] in game.discovered_landmarks
+
+
+# Phase 2: discover a cave, solve its rune order, open the chest and save progress.
+cave = game.caves[0]
+game.state = "playing"
+game.player["x"], game.player["y"] = cave["pos"]
+game.interact()
+assert game.state == "cave"
+assert cave["id"] in game.discovered_caves
+game.render()
+game.keys = {pygame.K_d}
+before_cave_x = game.cave_player["x"]
+game.move_cave(.1)
+assert game.cave_player["x"] > before_cave_x
+game.keys.clear()
+glyph_positions = dict(game.cave_glyphs)
+for rune in cave["sequence"]:
+    game.cave_player["x"], game.cave_player["y"] = glyph_positions[rune]
+    game.interact_cave()
+assert cave["id"] in game.solved_caves
+seed_before = game.resources["seed"]
+herb_before = game.resources["herb"]
+game.cave_player["x"], game.cave_player["y"] = (1135, 555)
+game.interact_cave()
+assert cave["id"] in game.cave_rewards_claimed
+assert game.resources["seed"] == seed_before + 2
+assert game.resources["herb"] == herb_before + 1
+game.save(quiet=True)
+game.load(quiet=True)
+assert cave["id"] in game.discovered_caves
+assert cave["id"] in game.solved_caves
+assert cave["id"] in game.cave_rewards_claimed
+game.cave_player["x"], game.cave_player["y"] = (120, 555)
+game.interact_cave()
+assert game.state == "playing"
+
+# The Echosucher reveals a hidden cache, and the cache reward is persistent.
+cache = game.secret_caches[0]
+game.scan_cd = 0.0
+game.player["x"], game.player["y"] = cache["pos"]
+game.scan()
+assert game.scan_t == 6.0
+target = game.nearest()
+assert target is not None and target[1] == "secret"
+seed_before = game.resources["seed"]
+herb_before = game.resources["herb"]
+game.interact()
+assert cache["id"] in game.found_secrets
+assert game.resources["seed"] == seed_before + 1
+assert game.resources["herb"] == herb_before + 1
+game.save(quiet=True)
+game.load(quiet=True)
+assert cache["id"] in game.found_secrets
+
+# Wildlife wanders on its own and flees when the player approaches.
+animal = game.animals[0]
+animal["mode"] = "roam"
+animal["timer"] = 10.0
+animal["target"] = ((animal["home_left"] + animal["home_right"]) / 2, animal["y"])
+animal_before = (animal["x"], animal["y"])
+game.player["x"], game.player["y"] = (5000.0, 5000.0)
+game.update_animals(.25)
+assert (animal["x"], animal["y"]) != animal_before
+animal["x"], animal["y"] = 500.0, 500.0
+animal["target"] = (500.0, 500.0)
+animal["timer"] = 0.0
+animal["mode"] = "roam"
+game.player["x"], game.player["y"] = (500.0, 500.0)
+game.update_animals(.1)
+assert animal["mode"] == "flee"
 
 # Movement accelerates into motion and eases out when controls are released.
 game.player["x"], game.player["y"] = (500.0, 1150.0)
@@ -187,4 +263,4 @@ assert set((0, 14, 30, 45)).issubset(game.collected)
 assert game.resources["wood"] == 6
 
 pygame.quit()
-print("AETHERFALL 4.4 smoke test: OK")
+print("AETHERFALL 4.5 smoke test: OK")
