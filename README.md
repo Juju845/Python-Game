@@ -1,6 +1,6 @@
 # AETHERFALL: THE LAST SIGNAL
 
-AETHERFALL is being rebuilt as a 2D exploration adventure using **Python + pygame-ce**.
+AETHERFALL is a cinematic 2D exploration adventure built with **Python + pygame-ce**. The refreshed 3.5 build starts in fullscreen and features a newly drawn world, characters, signal structures and interface.
 
 ## Start the game
 
@@ -11,11 +11,16 @@ python -m pip install -r requirements-aetherfall.txt
 python AETHERFALL.py
 ```
 
+The game opens in fullscreen automatically. Press **F11** to switch to a resizable window.
+
 Keep the `assets/` directory beside `AETHERFALL.py` so music and sound effects can be loaded.
 
 ## Game features
 
-- Three connected regions with procedural scenery and obstacles
+- Three connected biomes with layered terrain, detailed procedural scenery and environmental props
+- Animated expedition character and distinct NPC designs
+- Atmospheric lighting, glowing signal structures, floating memories and ambient fireflies
+- Responsive fullscreen interface, minimap and drawn world map
 - Six signal beacons and eight memory fragments
 - Three characters with dialogue
 - Intro, main menu, tutorial, pause screen and settings
@@ -26,7 +31,7 @@ Keep the `assets/` directory beside `AETHERFALL.py` so music and sound effects c
 
 ## Controls
 
-WASD / arrow keys to move · Shift to sprint · E interact · Q scanner · Tab log · M map · J archive · F5 save · F3 FPS · T tutorial · ESC pause · F11 fullscreen.
+WASD / arrow keys to move · Shift to sprint · E interact · Q scanner · Tab log · M map · J archive · F5 save · F3 FPS · T tutorial · ESC pause · F11 toggle fullscreen / windowed mode.
 
 See [README_AETHERFALL.md](README_AETHERFALL.md) for the full guide and [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset licenses.
 
