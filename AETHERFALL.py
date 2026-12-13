@@ -2133,6 +2133,264 @@ class Game:
             self.text(self.screen,npc["name"],(sx,sy-54),13,C["white"],"midbottom",True)
             self.glow((sx,sy-18),"mint",.46)
 
+    def draw_cave_entrance(self, cave):
+        x, y = self.world_point(cave["pos"])
+        if not (-110 < x < self.screen.get_width() + 110 and
+                -110 < y < self.screen.get_height() + 110):
+            return
+        pulse = .5 + .5 * math.sin(self.elapsed * 2.1 + cave["id"])
+        pygame.draw.ellipse(self.screen, (8, 17, 12), (x - 55, y + 15, 110, 26))
+        pygame.draw.ellipse(self.screen, (43, 48, 39), (x - 48, y - 54, 96, 78))
+        pygame.draw.ellipse(self.screen, (17, 22, 21), (x - 34, y - 42, 68, 61))
+        pygame.draw.arc(self.screen, (119, 132, 91), (x - 47, y - 55, 94, 78),
+                        math.pi, math.tau, 5)
+        for dx, dy in ((-40, -8), (34, -15), (-22, -48), (22, -51)):
+            pygame.draw.circle(self.screen, (84, 105, 68), (x + dx, y + dy), 9)
+            pygame.draw.circle(self.screen, (143, 166, 106), (x + dx - 2, y + dy - 3), 3)
+        self.glow((x, y - 24), "mint", .20 + pulse * .12)
+        if dist((self.player["x"], self.player["y"]), cave["pos"]) < 230:
+            self.text(self.screen, cave["name"], (x, y - 72), 10,
+                      (235, 231, 195), "midbottom", True)
+
+    def draw_secret_cache(self, cache):
+        x, y = self.world_point(cache["pos"])
+        if not (-35 < x < self.screen.get_width() + 35 and
+                -35 < y < self.screen.get_height() + 35):
+            return
+        pygame.draw.ellipse(self.screen, (8, 18, 12), (x - 20, y + 8, 40, 12))
+        pygame.draw.rect(self.screen, (93, 62, 37), (x - 16, y - 8, 32, 18),
+                         border_radius=3)
+        pygame.draw.rect(self.screen, (178, 139, 77), (x - 16, y - 12, 32, 9),
+                         border_radius=3)
+        pygame.draw.rect(self.screen, (224, 201, 131), (x - 2, y - 8, 4, 17))
+        pygame.draw.rect(self.screen, (207, 183, 117), (x - 16, y - 12, 32, 27), 1,
+                         border_radius=3)
+        self.glow((x, y - 8), "gold", .35)
+
+    def draw_animal(self, animal):
+        x, y = self.world_point((animal["x"], animal["y"]))
+        if x < -55 or y < -55 or x > self.screen.get_width() + 55 or y > self.screen.get_height() + 55:
+            return
+        species = animal["species"]
+        fur, shade, light = {
+            "deer": ((151, 111, 73), (91, 67, 48), (207, 171, 120)),
+            "fox": ((180, 103, 55), (91, 54, 39), (231, 190, 139)),
+            "rabbit": ((155, 151, 132), (91, 91, 82), (221, 214, 190)),
+            "bird": ((93, 126, 111), (49, 75, 67), (188, 197, 149)),
+            "moth": ((139, 139, 104), (77, 91, 72), (218, 210, 156))
+        }.get(species, ((140, 130, 100), (70, 65, 50), (205, 190, 150)))
+        bob = int(math.sin(animal["phase"]) * (2 if animal["mode"] == "roam" else 3))
+        if species in ("bird", "moth"):
+            spread = 8 + int(abs(math.sin(animal["phase"] * 2)) * 5)
+            pygame.draw.ellipse(self.screen, shade, (x - 10, y - 4 + bob, 20, 10))
+            pygame.draw.ellipse(self.screen, fur, (x - 7, y - 7 + bob, 14, 8))
+            pygame.draw.polygon(self.screen, light, [(x, y - 5 + bob),
+                                (x - spread, y - 11 + bob), (x - 4, y + 1 + bob)])
+            pygame.draw.polygon(self.screen, light, [(x, y - 5 + bob),
+                                (x + spread, y - 11 + bob), (x + 4, y + 1 + bob)])
+            pygame.draw.circle(self.screen, shade, (x + 8, y - 5 + bob), 4)
+            pygame.draw.circle(self.screen, light, (x + 10, y - 6 + bob), 1)
+            return
+        facing = 1 if math.cos(animal["angle"]) >= 0 else -1
+        leg = int(math.sin(animal["phase"] * 2.0) * 3)
+        width = 25 if species == "deer" else 20 if species == "fox" else 17
+        height = 13 if species == "deer" else 11
+        pygame.draw.ellipse(self.screen, (8, 18, 12), (x - width, y + 7, width * 2, 8))
+        pygame.draw.ellipse(self.screen, shade, (x - width, y - height, width * 2, height * 2))
+        pygame.draw.ellipse(self.screen, fur, (x - width + 3, y - height - 2,
+                                               width * 2 - 7, height * 2 - 2))
+        head_x = x + facing * (width - 1)
+        head_y = y - height - 4 + bob
+        head_r = 8 if species == "deer" else 7
+        pygame.draw.circle(self.screen, fur, (head_x, head_y), head_r)
+        pygame.draw.circle(self.screen, light, (head_x + facing * 2, head_y - 2), 3)
+        pygame.draw.circle(self.screen, (34, 30, 24), (head_x + facing * 5, head_y - 1), 1)
+        for leg_x in (-width + 5, -2, width - 6):
+            pygame.draw.line(self.screen, shade, (x + leg_x, y + 5),
+                             (x + leg_x + leg, y + 15), 3)
+        if species == "deer":
+            for branch in (-1, 1):
+                pygame.draw.line(self.screen, light, (head_x, head_y - 5),
+                                 (head_x + branch * 5, head_y - 14), 2)
+                pygame.draw.line(self.screen, light, (head_x + branch * 5, head_y - 14),
+                                 (head_x + branch * 8, head_y - 17), 1)
+        elif species == "rabbit":
+            pygame.draw.ellipse(self.screen, shade, (head_x - 5, head_y - 15, 4, 12))
+            pygame.draw.ellipse(self.screen, fur, (head_x + 1, head_y - 17, 5, 14))
+        else:
+            tail_x = x - facing * (width + 7)
+            pygame.draw.ellipse(self.screen, shade, (tail_x - 8, y - 5, 17, 10))
+            pygame.draw.circle(self.screen, light, (tail_x - facing * 6, y - 1), 3)
+
+    def draw_cave(self):
+        if self.current_cave is None:
+            self.state = "playing"
+            self.draw_world()
+            self.draw_hud()
+            return
+        cave = next((item for item in self.caves if item["id"] == self.current_cave), None)
+        if cave is None:
+            self.exit_cave()
+            return
+        w, h = self.screen.get_size()
+        sx, sy = w / 1280.0, h / 720.0
+        scale = min(sx, sy)
+        def p(x, y):
+            return (int(x * sx), int(y * sy))
+        def rect(x, y, rw, rh):
+            return pygame.Rect(int(x * sx), int(y * sy),
+                               max(1, int(rw * sx)), max(1, int(rh * sy)))
+        self.screen.fill((8, 13, 17))
+        for band in range(18):
+            yy = int(band * h / 18)
+            tone = 13 + band * 2
+            pygame.draw.rect(self.screen, (tone // 2, tone, tone + 3),
+                             (0, yy, w, max(1, h // 18 + 1)))
+        pygame.draw.ellipse(self.screen, (26, 34, 34), rect(-95, -205, 1470, 660))
+        pygame.draw.ellipse(self.screen, (37, 45, 40), rect(-65, -165, 1410, 600), 8)
+        pygame.draw.polygon(self.screen, (38, 46, 39),
+                            [p(-40, 0), p(0, 115), p(80, 175), p(190, 125),
+                             p(305, 155), p(440, 95), p(560, 155), p(735, 110),
+                             p(895, 150), p(1050, 95), p(1285, 155), p(1320, 0)])
+        pygame.draw.polygon(self.screen, (20, 29, 29),
+                            [p(-35, 115), p(0, 185), p(85, 205), p(158, 177),
+                             p(230, 205), p(330, 178), p(455, 205), p(590, 173),
+                             p(760, 205), p(920, 180), p(1085, 205), p(1285, 168),
+                             p(1310, 110), p(1310, 0), p(-35, 0)])
+        pygame.draw.polygon(self.screen, (35, 48, 39),
+                            [p(0, 500), p(115, 448), p(250, 472), p(410, 442),
+                             p(570, 475), p(725, 447), p(880, 476), p(1040, 444),
+                             p(1280, 488), p(1280, 720), p(0, 720)])
+        floor = (54, 65, 49) if cave["id"] == 0 else (48, 60, 59)
+        pygame.draw.polygon(self.screen, floor,
+                            [p(0, 555), p(130, 500), p(270, 520), p(420, 494),
+                             p(590, 526), p(760, 493), p(940, 520), p(1110, 498),
+                             p(1280, 550), p(1280, 720), p(0, 720)])
+        for index in range(20):
+            x = 18 + index * 67
+            tip = 80 + (index * 47 % 80)
+            pygame.draw.polygon(self.screen, (29, 37, 35),
+                                [p(x, 0), p(x + 24, 0), p(x + 12, tip)])
+            pygame.draw.polygon(self.screen, (65, 73, 57),
+                                [p(x + 2, 0), p(x + 18, 0), p(x + 12, tip - 10)])
+        crystal_colour = (103, 176, 144) if cave["id"] == 0 else (113, 164, 190)
+        for x, y in ((210, 210), (1050, 230), (1040, 415), (260, 445)):
+            self.glow(p(x, y), "mint" if cave["id"] == 0 else "cyan", .42)
+            pygame.draw.polygon(self.screen, crystal_colour,
+                                [p(x, y - 27), p(x + 11, y - 5), p(x + 3, y + 18),
+                                 p(x - 10, y + 12), p(x - 13, y - 8)])
+            pygame.draw.line(self.screen, (210, 229, 200), p(x, y - 22), p(x, y + 7), 2)
+        entrance = p(120, 555)
+        pygame.draw.ellipse(self.screen, (8, 12, 14),
+                            (entrance[0] - int(62 * sx), entrance[1] - int(80 * sy),
+                             int(124 * sx), int(115 * sy)))
+        pygame.draw.arc(self.screen, (137, 143, 108),
+                        (entrance[0] - int(64 * sx), entrance[1] - int(84 * sy),
+                         int(128 * sx), int(126 * sy)), math.pi, math.tau, max(2, int(7 * scale)))
+        self.glow(p(120, 540), "mint", .5)
+        self.text(self.screen, "AUSGANG", p(120, 455), 10, (204, 218, 183), "midbottom", True)
+
+        rune_names = ("MOND", "WURZEL", "WELLE", "STERN")
+        progress = self.cave_progress.get(cave["id"], 0)
+        for rune, (gx, gy) in self.cave_glyphs:
+            centre = p(gx, gy)
+            active = rune in cave["sequence"][:progress]
+            pygame.draw.ellipse(self.screen, (13, 20, 18),
+                                (centre[0] - int(47 * sx), centre[1] + int(29 * sy),
+                                 int(94 * sx), int(22 * sy)))
+            pygame.draw.polygon(self.screen, (64, 71, 61),
+                                [p(gx - 40, gy + 22), p(gx - 34, gy - 28),
+                                 p(gx - 17, gy - 43), p(gx + 29, gy - 39),
+                                 p(gx + 43, gy - 20), p(gx + 39, gy + 22)])
+            stone = (118, 148, 112) if active else (83, 101, 88)
+            pygame.draw.polygon(self.screen, stone,
+                                [p(gx - 32, gy + 16), p(gx - 27, gy - 24),
+                                 p(gx - 13, gy - 34), p(gx + 23, gy - 31),
+                                 p(gx + 34, gy - 16), p(gx + 31, gy + 16)])
+            if rune == 0:
+                pygame.draw.polygon(self.screen, (223, 228, 185),
+                                    [p(gx, gy - 24), p(gx + 17, gy), p(gx, gy + 23),
+                                     p(gx - 17, gy)], 3)
+                pygame.draw.circle(self.screen, (226, 225, 180), p(gx, gy), max(2, int(3 * scale)))
+            elif rune == 1:
+                pygame.draw.line(self.screen, (223, 228, 185), p(gx, gy + 22), p(gx, gy - 23),
+                                 max(2, int(4 * scale)))
+                pygame.draw.ellipse(self.screen, (223, 228, 185), rect(gx - 23, gy - 17, 25, 16), 2)
+                pygame.draw.ellipse(self.screen, (223, 228, 185), rect(gx, gy - 6, 24, 16), 2)
+            elif rune == 2:
+                for offset in (-11, 0, 11):
+                    pygame.draw.lines(self.screen, (223, 228, 185), False,
+                                      [p(gx - 22, gy + offset), p(gx - 7, gy + offset - 6),
+                                       p(gx + 7, gy + offset + 6), p(gx + 22, gy + offset)],
+                                      max(2, int(3 * scale)))
+            else:
+                points = [p(gx + math.cos(-math.pi / 2 + i * math.pi / 5) *
+                            (24 if i % 2 == 0 else 10),
+                            gy + math.sin(-math.pi / 2 + i * math.pi / 5) *
+                            (24 if i % 2 == 0 else 10)) for i in range(10)]
+                pygame.draw.polygon(self.screen, (223, 228, 185), points, 3)
+            if active:
+                self.glow(centre, "gold", .62)
+            self.text(self.screen, rune_names[rune], p(gx, gy + 53), 10,
+                      (231, 228, 194), "midtop", True)
+
+        chest = p(1135, 555)
+        chest_open = cave["id"] in self.solved_caves
+        pygame.draw.ellipse(self.screen, (10, 17, 13),
+                            (chest[0] - int(35 * sx), chest[1] + int(12 * sy),
+                             int(70 * sx), int(17 * sy)))
+        pygame.draw.rect(self.screen, (104, 66, 39),
+                         rect(1101, 536, 68, 29), border_radius=max(3, int(5 * scale)))
+        pygame.draw.rect(self.screen, (182, 136, 73),
+                         rect(1101, 524 if chest_open else 532, 68, 15),
+                         border_radius=max(3, int(5 * scale)))
+        pygame.draw.rect(self.screen, (227, 197, 122), rect(1130, 538, 9, 15))
+        if chest_open:
+            self.glow(p(1135, 527), "gold", .58)
+        self.text(self.screen, "TRUHE" if not chest_open else "GEÖFFNET",
+                  p(1135, 505), 10, (225, 218, 184), "midbottom", True)
+
+        px, py = p(self.cave_player["x"], self.cave_player["y"])
+        pygame.draw.ellipse(self.screen, (10, 16, 13),
+                            (px - int(17 * sx), py + int(9 * sy),
+                             int(34 * sx), int(11 * sy)))
+        pygame.draw.ellipse(self.screen, (43, 103, 125),
+                            (px - int(11 * sx), py - int(23 * sy),
+                             int(22 * sx), int(31 * sy)))
+        pygame.draw.circle(self.screen, (193, 169, 131),
+                           (px, py - int(26 * sy)), max(5, int(9 * scale)))
+        pygame.draw.arc(self.screen, (32, 44, 43),
+                        (px - int(10 * sx), py - int(34 * sy),
+                         int(20 * sx), int(15 * sy)), math.pi, math.tau, 3)
+
+        self.panel(rect(24, 20, 1232, 110), 228, (134, 168, 129))
+        self.text(self.screen, cave["name"], p(48, 38), 20, (237, 235, 205), bold=True)
+        self.text(self.screen, cave["clue"], p(48, 76), 12,
+                  (205, 218, 179), bold=True)
+        self.text(self.screen, f"RUNENFOLGE  ·  {min(progress, 3)}/3",
+                  p(48, 101), 10, (230, 213, 158))
+        if self.banner_t > 0:
+            self.panel(rect(340, 144, 600, 42), 235, (159, 174, 125))
+            self.text(self.screen, self.banner, p(640, 165), 10,
+                      (245, 239, 209), "center")
+        self.panel(rect(300, 650, 680, 48), 220, (125, 148, 112))
+        self.text(self.screen, "WASD  BEWEGEN  ·  E  UNTERSUCHEN  ·  ESC  ZURÜCK",
+                  p(640, 674), 11, (224, 228, 193), "center", True)
+
+        here = (self.cave_player["x"], self.cave_player["y"])
+        prompt = None
+        if dist(here, (120, 555)) < 100:
+            prompt = "E  ·  ZURÜCK IN DEN WALD"
+        elif dist(here, (1135, 555)) < 104:
+            prompt = "E  ·  TRUHE ÖFFNEN" if chest_open else "TRUHE VERSIEGELT"
+        else:
+            close_rune = min((dist(here, pos), rune) for rune, pos in self.cave_glyphs)
+            if close_rune[0] < 86:
+                prompt = "E  ·  RUNENZEICHEN AKTIVIEREN"
+        if prompt:
+            self.text(self.screen, prompt, p(640, 612), 12,
+                      (245, 231, 180), "midbottom", True)
+
     def draw_trial(self):
         if not self.trial_shrine:
             self.state = "playing"
@@ -2442,6 +2700,19 @@ class Game:
             nx, ny = npc["pos"]
             if -80 < nx - cx < w + 80 and -80 < ny - cy < h + 80:
                 queue.append((ny + 28, "npc", npc))
+        for cave in self.caves:
+            ex, ey = cave["pos"]
+            if -100 < ex - cx < w + 100 and -100 < ey - cy < h + 100:
+                queue.append((ey + 25, "cave", cave))
+        if self.scan_t > 0:
+            for cache in self.secret_caches:
+                if cache["id"] not in self.found_secrets:
+                    ex, ey = cache["pos"]
+                    if -45 < ex - cx < w + 45 and -45 < ey - cy < h + 45:
+                        queue.append((ey + 12, "secret", cache))
+        for animal in self.animals:
+            if -55 < animal["x"] - cx < w + 55 and -55 < animal["y"] - cy < h + 55:
+                queue.append((animal["y"] + 17, "animal", animal))
         if -180 < 3100 - cx < w + 180 and -210 < 1150 - cy < h + 210:
             queue.append((1230, "heart", None))
         queue.append((self.player["y"] + 32, "player", None))
@@ -2457,6 +2728,12 @@ class Game:
                 self.draw_landmark(obj)
             elif kind == "npc":
                 self.draw_npc(obj)
+            elif kind == "cave":
+                self.draw_cave_entrance(obj)
+            elif kind == "secret":
+                self.draw_secret_cache(obj)
+            elif kind == "animal":
+                self.draw_animal(obj)
             elif kind == "heart":
                 self.draw_portal()
             else:
@@ -2484,6 +2761,16 @@ class Game:
                 pygame.draw.circle(self.screen, (163, 221, 224), (sx, sy - 8), radius, 2)
                 self.text(self.screen, "ECHO", (sx, sy - 40), 11,
                           (213, 239, 223), "midbottom", True)
+        for cache in self.secret_caches:
+            if cache["id"] in self.found_secrets:
+                continue
+            sx, sy = self.world_point(cache["pos"])
+            if -36 < sx < self.screen.get_width() + 36 and -36 < sy < self.screen.get_height() + 36:
+                radius = int(20 * pulse)
+                self.glow((sx, sy - 7), "gold", .64)
+                pygame.draw.circle(self.screen, (231, 207, 143), (sx, sy - 7), radius, 2)
+                self.text(self.screen, "TRUHE", (sx, sy - 34), 10,
+                          (243, 224, 177), "midbottom", True)
 
     def draw_minimap(self):
         w, h = self.screen.get_size()
