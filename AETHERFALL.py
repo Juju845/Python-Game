@@ -66,6 +66,9 @@ class Audio:
         self.music_channel = None
         self.generated_music = None
         self.test_sound = None
+        self.intro_sound = None
+        self.intro_channel = None
+        self.intro_active = False
         try:
             if pygame.mixer.get_init() is None:
                 last_error = None
@@ -90,6 +93,7 @@ class Audio:
             if not self.ok:
                 raise pygame.error("Mixer konnte nicht gestartet werden")
             pygame.mixer.set_num_channels(16)
+            self.intro_channel = pygame.mixer.Channel(1)
             self.test_sound = self._make_test_tone()
             self._load_effects()
             self.sounds.setdefault("button1", self.test_sound)
@@ -145,6 +149,72 @@ class Audio:
             value = int(5200 * env * wave)
             samples.extend((value, value))
         return pygame.mixer.Sound(buffer=samples.tobytes())
+
+    def _make_studio_theme(self):
+        """Cinematic studio ident: low brass-like synth, rising strings and a warm title hit."""
+        mixer_info = pygame.mixer.get_init()
+        rate = mixer_info[0] if mixer_info else 44100
+        duration = 13.0
+        count = int(rate * duration)
+        samples = array.array("h")
+        chords = (
+            (55.0, (110.0, 164.81, 220.0, 261.63)),
+            (65.41, (130.81, 164.81, 196.0, 261.63)),
+            (73.42, (146.83, 185.0, 220.0, 293.66)),
+            (82.41, (164.81, 220.0, 261.63, 329.63)),
+        )
+        for i in range(count):
+            t = i / rate
+            section = min(3, int(t / 3.25))
+            bass, notes = chords[section]
+            progress = (t % 3.25) / 3.25
+            swell = 0.5 - 0.5 * math.cos(math.pi * clamp(progress, 0.0, 1.0))
+            pad = sum(math.sin(math.tau * hz * t + voice * 0.21) *
+                      (0.17 if voice == 0 else 0.105)
+                      for voice, hz in enumerate(notes))
+            low = math.sin(math.tau * bass * t) * 0.32
+            fifth = math.sin(math.tau * (bass * 1.5) * t) * 0.12
+            rise_hz = 130.81 + 95.0 * clamp(t / 6.3, 0.0, 1.0)
+            rise = math.sin(math.tau * rise_hz * t) * 0.075 * clamp(t / 2.0, 0.0, 1.0)
+            pulse = 0.92 + 0.08 * math.sin(math.tau * 0.38 * t)
+            impact = 0.0
+            for hit in (1.45, 6.55, 9.15):
+                age = t - hit
+                if 0.0 <= age < 1.5:
+                    impact += math.sin(math.tau * (47.0 + 19.0 * math.exp(-age * 3.2)) * age)
+                    impact *= math.exp(-age * 3.0) * 0.34
+            shimmer = math.sin(math.tau * 392.0 * t) * 0.018 * clamp((t - 6.2) / 0.8, 0.0, 1.0)
+            fade_out = clamp((duration - t) / 1.15, 0.0, 1.0)
+            attack = clamp(t / 0.55, 0.0, 1.0)
+            value = (pad + low + fifth + rise * (0.35 + 0.65 * swell) +
+                     impact + shimmer) * pulse * attack * fade_out
+            left = int(clamp(value * 7600, -26000, 26000))
+            right = int(clamp(value * 7350, -26000, 26000))
+            samples.extend((left, right))
+        return pygame.mixer.Sound(buffer=samples.tobytes())
+
+    def play_intro_theme(self):
+        if not self.ok or self.intro_channel is None:
+            return
+        try:
+            if self.intro_sound is None:
+                self.intro_sound = self._make_studio_theme()
+            self.intro_active = True
+            if self.music_channel:
+                self.music_channel.set_volume(0.0)
+            self.intro_channel.stop()
+            self.intro_channel.play(self.intro_sound)
+            self.apply_volumes()
+        except pygame.error as exc:
+            self.error = str(exc)
+            self.intro_active = False
+            self.apply_volumes()
+
+    def end_intro_theme(self):
+        self.intro_active = False
+        if self.intro_channel:
+            self.intro_channel.fadeout(350)
+        self.apply_volumes()
 
     def _make_ambient_music(self):
         """Generate a gentle but clearly audible, seamless forest theme."""
@@ -218,7 +288,11 @@ class Audio:
         try:
             pygame.mixer.music.set_volume(0.0 if self.muted else self.music_volume)
             if self.music_channel:
-                self.music_channel.set_volume(0.0 if self.muted else self.music_volume)
+                base_volume = 0.0 if self.muted or self.intro_active else self.music_volume
+                self.music_channel.set_volume(base_volume)
+            if self.intro_channel:
+                intro_volume = self.music_volume if self.intro_active and not self.muted else 0.0
+                self.intro_channel.set_volume(intro_volume)
         except pygame.error:
             pass
 
@@ -385,6 +459,7 @@ class Game:
         self.make_glows()
         self.load(quiet=True)
         self.load_settings()
+        self.audio.play_intro_theme()
 
     @property
     def ui_scale(self):
@@ -1029,7 +1104,8 @@ class Game:
         self.scan_t = max(0.0, self.scan_t - dt)
         self.scan_cd = max(0.0, self.scan_cd - dt)
 
-        if self.state == "intro" and self.timer > 12.8:
+        if self.state == "intro" and self.timer > 13.0:
+            self.audio.end_intro_theme()
             self.state = "menu"
             self.timer = 0.0
         elif self.state == "loading":
@@ -1232,63 +1308,102 @@ class Game:
                   (w - int(28 * scale), h - int(24 * scale)),
                   9, (205, 208, 170), "bottomright")
     def draw_intro(self):
-        self.draw_menu_art()
         w, h = self.screen.get_size()
-        cx = w // 2
-        shade = rgba_surface((w, h))
-        shade.fill((2, 8, 5, 158))
-        self.screen.blit(shade, (0, 0))
-        phase = self.timer
+        cx, cy = w // 2, h // 2
+        self.draw_gradient(self.screen, (3, 7, 13), (7, 22, 18))
+        haze = rgba_surface((w, h))
+        pygame.draw.circle(haze, (74, 103, 66, 34), (cx, int(h * .42)), int(min(w, h) * .46))
+        pygame.draw.circle(haze, (24, 80, 76, 24), (cx, int(h * .52)), int(min(w, h) * .28))
+        self.screen.blit(haze, (0, 0))
 
-        pulse = 1.0 + 0.055 * math.sin(self.elapsed * 1.7)
-        cy = int(h * 0.285)
-        pygame.draw.circle(self.screen, (95, 135, 85), (cx, cy), int(76 * pulse), 2)
-        pygame.draw.circle(self.screen, (162, 187, 120), (cx, cy), int(56 * pulse), 1)
-        pygame.draw.circle(self.screen, (212, 197, 137), (cx, cy), 5)
+        # Moving star dust and a rotating compass-star establish a studio ident.
+        for index, (sx0, sy0, size) in enumerate(self.stars):
+            sx = int((sx0 + self.elapsed * (7 + index % 9)) % w)
+            sy = int((sy0 + self.elapsed * (index % 5 + 2)) % h)
+            shimmer = 90 + int(95 * (0.5 + 0.5 * math.sin(self.elapsed * 1.8 + index)))
+            pygame.draw.circle(self.screen, (shimmer, min(255, shimmer + 18),
+                                             min(255, shimmer + 12)), (sx, sy), size)
+
+        pulse = 1.0 + 0.045 * math.sin(self.elapsed * 2.3)
+        logo_y = int(h * .235)
+        logo_radius = int(min(w, h) * .067 * pulse)
+        for radius, alpha in ((logo_radius + 18, 30), (logo_radius, 86), (logo_radius - 15, 50)):
+            glow = rgba_surface((w, h))
+            pygame.draw.circle(glow, (174, 199, 134, alpha), (cx, logo_y), max(1, radius), 2)
+            self.screen.blit(glow, (0, 0))
+        points = []
+        rotation = self.elapsed * 22.0
         for index in range(8):
-            angle = self.elapsed * 0.22 + index * math.tau / 8
-            px = cx + int(math.cos(angle) * 92 * pulse)
-            py = cy + int(math.sin(angle) * 70 * pulse)
-            pygame.draw.circle(self.screen, (190, 206, 139), (px, py), 2)
+            angle = math.radians(rotation + index * 45 - 90)
+            radius = logo_radius * (1.0 if index % 2 == 0 else .30)
+            points.append((cx + int(math.cos(angle) * radius),
+                           logo_y + int(math.sin(angle) * radius)))
+        pygame.draw.polygon(self.screen, (220, 225, 180), points, 2)
+        pygame.draw.circle(self.screen, (236, 221, 165), (cx, logo_y), 4)
 
-        def intro_line(value, y, size, colour, bold=False, fade=1.0):
-            image = self.font(size, bold).render(value, True, colour)
-            max_width = int(w * 0.88)
+        def centered_word(value, size, y, colour, alpha=255, scale=1.0, shadow=True):
+            image = self.font(size, True).render(value, True, colour)
+            max_width = int(w * .88)
             if image.get_width() > max_width:
                 factor = max_width / image.get_width()
                 image = pygame.transform.smoothscale(
                     image, (max_width, max(1, int(image.get_height() * factor))))
-            image.set_alpha(int(255 * clamp(fade, 0.0, 1.0)))
-            self.screen.blit(image, image.get_rect(center=(cx, int(y))))
+            if scale != 1.0:
+                image = pygame.transform.smoothscale(
+                    image, (max(1, int(image.get_width() * scale)),
+                            max(1, int(image.get_height() * scale))))
+            image.set_alpha(int(alpha))
+            target = image.get_rect(center=(cx, int(y)))
+            if shadow:
+                shadow_img = image.copy()
+                shadow_img.set_alpha(int(alpha * .32))
+                self.screen.blit(shadow_img, target.move(0, 8))
+                for offset, strength in ((-3, .12), (3, .12), (0, .20)):
+                    glow_img = image.copy()
+                    glow_img.set_alpha(int(alpha * strength))
+                    self.screen.blit(glow_img, target.move(offset, 0))
+            self.screen.blit(image, target)
 
-        if phase < 3.1:
-            line1, line2, start = "ES WAR EINMAL EIN WALD,", "DER JEDEN NAMEN KANNTE.", 0.35
-        elif phase < 6.2:
-            line1, line2, start = "DOCH SEIN HERZ VERSTUMMTE.", "QUELLEN VERSIEGTEN. DIE WEGE VERGASSEN.", 3.1
-        elif phase < 9.2:
-            line1, line2, start = "NUN RUFT DER WALD DICH ZURÜCK.", "FOLGE DEN ECHOS. ERWECKE SEIN HERZ.", 6.2
-        else:
-            line1, line2, start = "NORTHSTAR INTERACTIVE", "PRÄSENTIERT", 9.2
+        # First reveal: the developer identity is the hero of the opening.
+        studio_in = clamp((self.timer - .75) / 1.25, 0.0, 1.0)
+        studio_out = 1.0 - clamp((self.timer - 5.85) / .8, 0.0, 1.0)
+        studio_alpha = int(255 * studio_in * studio_out)
+        ease = 1.0 - (1.0 - studio_in) ** 3
+        studio_scale = .68 + .32 * ease + .018 * math.sin(self.elapsed * 2.8) * studio_in
+        north_size = max(74, min(int(w * .112), int(h * .165), 170))
+        centered_word("NORTHSTAR", north_size, h * .455, (244, 241, 215),
+                      studio_alpha, studio_scale)
+        interactive_alpha = int(255 * clamp((self.timer - 2.1) / .9, 0.0, 1.0) * studio_out)
+        centered_word("I N T E R A C T I V E", max(24, int(min(w * .037, h * .052))),
+                      h * .555, (193, 211, 158), interactive_alpha, 1.0)
+        line_width = int(w * .45 * clamp((self.timer - 2.0) / .8, 0.0, 1.0))
+        line_y = int(h * .615)
+        pygame.draw.line(self.screen, (119, 151, 99),
+                         (cx - line_width // 2, line_y), (cx + line_width // 2, line_y), 2)
+        if self.timer < 6.4:
+            centered_word("A GAME STUDIO", max(13, int(h * .018)), h * .655,
+                          (139, 158, 125), int(studio_alpha * .7), 1.0, False)
 
-        fade_in = clamp((phase - start) / 0.55, 0.0, 1.0)
-        fade_out = clamp((12.8 - phase) / 0.55, 0.0, 1.0)
-        fade = min(fade_in, fade_out)
-        intro_line(line1, h * 0.48, 27, (224, 231, 197), True, fade)
-        intro_line(line2, h * 0.545, 20, (191, 211, 165), False, fade)
+        # Second reveal: the game title replaces the studio name with a light sweep.
+        title_in = clamp((self.timer - 6.0) / 1.15, 0.0, 1.0)
+        title_out = 1.0 - clamp((self.timer - 12.45) / .5, 0.0, 1.0)
+        title_alpha = int(255 * title_in * title_out)
+        title_y = h * .49 - (1.0 - title_in) * h * .08
+        sweep_x = int(-w * .2 + (w * 1.4) * clamp((self.timer - 6.0) / 1.7, 0.0, 1.0))
+        sweep = rgba_surface((w, h))
+        pygame.draw.line(sweep, (216, 225, 173, 65), (sweep_x, int(h * .25)),
+                         (sweep_x + int(w * .18), int(h * .76)), max(2, int(w * .003)))
+        self.screen.blit(sweep, (0, 0))
+        centered_word("AETHERFALL", max(58, min(int(w * .095), int(h * .135), 146)),
+                      title_y, (242, 239, 205), title_alpha, .82 + .18 * title_in)
+        centered_word("DAS FLÜSTERN DES WALDES", max(19, int(h * .027)),
+                      h * .585, (180, 207, 142), int(title_alpha * .92), 1.0, False)
+        centered_word("EINE REISE DURCH EINEN VERLORENEN WALD", max(12, int(h * .016)),
+                      h * .645, (176, 185, 157), int(title_alpha * .78), 1.0, False)
 
-        if phase > 8.9:
-            title_fade = clamp((phase - 8.9) / 1.0, 0.0, 1.0)
-            title_size = max(66, int(94 * self.ui_scale))
-            title = self.font(title_size, True).render("AETHERFALL", True, (246, 242, 207))
-            title.set_alpha(int(255 * title_fade))
-            self.screen.blit(title, title.get_rect(center=(cx, int(h * 0.675))))
-            intro_line("DAS FLÜSTERN DES WALDES", h * 0.745, 22,
-                       (192, 218, 155), True, title_fade)
-            intro_line("Drei Schreine. Vier verlorene Erinnerungen. Ein erwachender Wald.",
-                       h * 0.80, 14, (211, 216, 185), False, title_fade)
-
-        intro_line("LEERTASTE ODER ENTER  ·  WEITER", h * 0.92, 14,
-                   (224, 226, 194), True, 0.72)
+        hint_alpha = int(145 + 45 * math.sin(self.elapsed * 2.0))
+        centered_word("LEERTASTE ODER KLICK  ·  ÜBERSPRINGEN", max(12, int(h * .016)),
+                      h * .925, (205, 211, 183), hint_alpha, 1.0, False)
     def draw_ground(self):
         surface = self.screen
         w, h = surface.get_size()
@@ -2265,7 +2380,11 @@ class Game:
             self.menu_vignette = None
             self.menu_background_cache.clear()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            if self.state == "menu":
+            if self.state == "intro":
+                self.audio.end_intro_theme()
+                self.state = "menu"
+                self.timer = 0.0
+            elif self.state == "menu":
                 self.click_menu(event.pos)
             elif self.state == "settings":
                 self.click_settings(event.pos)
@@ -2281,6 +2400,7 @@ class Game:
 
             if self.state == "intro":
                 if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
+                    self.audio.end_intro_theme()
                     self.state = "menu"
                     self.timer = 0.0
             elif self.state == "loading":
