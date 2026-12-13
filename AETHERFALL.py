@@ -1532,8 +1532,20 @@ class Game:
                     if int((phase + self.elapsed) * 2) % 5 == 0:
                         pygame.draw.circle(self.screen, (126, 145, 86), (sx + 1, sy - 1), 2, 1)
     def draw_lighting(self):
-        # No persistent light halos: landmarks are readable from their silhouettes.
-        return
+        w, h = self.screen.get_size()
+        for shrine in self.beacons:
+            sx, sy = self.world_point(shrine["pos"])
+            if -100 < sx < w + 100 and -120 < sy < h + 120:
+                colour = "gold" if shrine["id"] in self.activated else "mint"
+                self.glow((sx, sy - 18), colour, 0.62 if shrine["id"] in self.activated else 0.34)
+        for npc in self.npcs:
+            sx, sy = self.world_point(npc["pos"])
+            if -80 < sx < w + 80 and -80 < sy < h + 80:
+                self.glow((sx, sy - 20), "mint", 0.24)
+        if len(self.activated) == len(self.beacons) and len(self.echoes) >= 4:
+            hx, hy = self.world_point((3100, 1150))
+            if -150 < hx < w + 150 and -170 < hy < h + 170:
+                self.glow((hx, hy - 70), "gold", 1.15)
     def draw_world(self):
         self.draw_ground()
         cx, cy = self.camera
@@ -1547,6 +1559,8 @@ class Game:
             queue.append((rect.bottom, "obstacle", obstacle))
         for node in self.gather_nodes:
             if node["id"] not in self.collected:
+                if node["type"] == "echo" and self.scan_t <= 0:
+                    continue
                 nx, ny = node["pos"]
                 if -45 < nx - cx < w + 45 and -45 < ny - cy < h + 45:
                     queue.append((ny + 10, "resource", node))
