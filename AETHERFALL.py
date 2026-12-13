@@ -301,6 +301,213 @@ class Game:
         y = int(point[1] - surface.get_height() / 2)
         self.screen.blit(surface, (x, y), special_flags=pygame.BLEND_RGBA_ADD)
 
+    def make_art_assets(self):
+        """Create cached forest tiles and layered sprites before play begins."""
+        self.tile_size=64
+        self.tile_sprites={}
+        tile_specs={
+            "grass":((69,119,62),(44,91,48),(133,163,83)),
+            "forest":((42,83,49),(25,59,38),(88,132,66)),
+            "path":((128,111,77),(91,78,59),(179,155,108)),
+            "stone":((82,105,107),(48,69,74),(140,153,139)),
+            "wetstone":((48,84,89),(28,57,65),(95,140,139)),
+            "ash":((91,73,60),(60,52,48),(139,103,75)),
+            "sand":((167,146,104),(117,103,77),(208,186,133)),
+            "water":((21,73,88),(12,45,64),(82,151,156)),
+            "moss":((55,93,62),(32,68,47),(110,145,77))}
+        for kind,(base,shadow,light) in tile_specs.items():
+            variants=[]
+            for variant in range(5):
+                rng=random.Random(sum(ord(ch) for ch in kind)*97+variant*731)
+                tile=rgba_surface((64,64));tile.fill(base)
+                for _ in range(76):
+                    x,y=rng.randrange(3,61),rng.randrange(3,61)
+                    tone=rng.choice((base,shadow,light))
+                    size=rng.choice((1,1,2,3))
+                    pygame.draw.rect(tile,tone,(x,y,size,size))
+                if kind in ("grass","forest","moss"):
+                    for _ in range(12):
+                        x,y=rng.randrange(5,59),rng.randrange(9,61)
+                        pygame.draw.line(tile,rng.choice((light,shadow)),(x,y),
+                                         (x-rng.randrange(1,4),y-rng.randrange(3,8)),1)
+                    if variant in (1,3):
+                        x,y=rng.randrange(10,55),rng.randrange(14,55)
+                        flower=rng.choice(((235,220,180),(197,166,211),(240,197,123)))
+                        pygame.draw.circle(tile,(53,91,49),(x,y+2),3)
+                        pygame.draw.circle(tile,flower,(x,y),2)
+                        pygame.draw.circle(tile,(245,227,156),(x,y),1)
+                    if kind=="forest":
+                        pygame.draw.ellipse(tile,(21,52,37),(3,42,22,14))
+                        pygame.draw.ellipse(tile,(65,103,58),(35,3,25,19))
+                elif kind in ("path","sand","ash"):
+                    for _ in range(9):
+                        x,y=rng.randrange(5,57),rng.randrange(5,57)
+                        pygame.draw.ellipse(tile,shadow,(x,y,rng.randrange(3,8),rng.randrange(2,5)))
+                elif kind in ("stone","wetstone"):
+                    for _ in range(4):
+                        x,y=rng.randrange(2,46),rng.randrange(2,46)
+                        rw,rh=rng.randrange(10,20),rng.randrange(8,16)
+                        pygame.draw.rect(tile,shadow,(x,y,rw,rh),border_radius=3)
+                        pygame.draw.line(tile,light,(x+2,y+2),(x+rw-3,y+2),1)
+                        pygame.draw.line(tile,(33,54,61),(x+rw//2,y+rh//2),
+                                         (x+rw//2+3,y+rh-2),1)
+                elif kind=="water":
+                    for _ in range(6):
+                        x,y=rng.randrange(6,51),rng.randrange(7,57)
+                        pygame.draw.arc(tile,light,(x,y,13,6),.2,2.5,1)
+                pygame.draw.line(tile,light,(1,1),(62,1),1)
+                pygame.draw.line(tile,shadow,(1,63),(63,63),2)
+                variants.append(tile.convert_alpha())
+            self.tile_sprites[kind]=variants
+
+        self.tree_sprites=[]
+        palettes=[
+            ((23,64,43),(35,91,53),(61,128,67),(112,163,83)),
+            ((20,57,53),(31,83,71),(55,119,93),(108,163,125)),
+            ((70,53,35),(113,73,38),(166,108,49),(218,160,76)),
+            ((18,53,48),(25,76,62),(39,111,78),(84,158,111))]
+        for variant,palette in enumerate(palettes):
+            rng=random.Random(190+variant*19)
+            tree=rgba_surface((120,146));dark,mid,bright,shine=palette
+            pygame.draw.ellipse(tree,(5,20,14,110),(12,116,98,24))
+            pygame.draw.polygon(tree,(69,48,31),[(48,86),(69,87),(76,127),(89,134),
+                (72,131),(60,119),(54,139),(48,124),(27,133),(41,118)])
+            pygame.draw.polygon(tree,(107,73,42),[(51,91),(63,90),(68,126),(57,118),(49,132),(53,111)])
+            pygame.draw.line(tree,(151,106,61),(55,101),(57,126),3)
+            pygame.draw.line(tree,(80,57,35),(57,97),(27,61),6)
+            pygame.draw.line(tree,(80,57,35),(61,94),(93,58),6)
+            clusters=[(59,43,29),(34,58,25),(86,57,27),(43,81,23),(79,80,24),(61,66,31)]
+            for cx,cy,radius in clusters:
+                pygame.draw.circle(tree,dark,(cx+2,cy+4),radius+2)
+            for cx,cy,radius in clusters:
+                pygame.draw.circle(tree,mid,(cx,cy),radius)
+            for cx,cy,radius in clusters:
+                pygame.draw.circle(tree,bright,(cx-5,cy-7),max(5,int(radius*.62)))
+                pygame.draw.arc(tree,shine,(cx-radius//2,cy-radius//2,radius,radius),.5,2.8,3)
+            for _ in range(80):
+                cx,cy,radius=rng.choice(clusters)
+                px=int(cx+rng.uniform(-radius*.6,radius*.6))
+                py=int(cy+rng.uniform(-radius*.55,radius*.55))
+                pygame.draw.ellipse(tree,rng.choice((bright,shine,mid,dark)),
+                                    (px,py,rng.randrange(2,5),rng.randrange(2,4)))
+            self.tree_sprites.append(tree)
+
+        self.bush_sprites=[]
+        for variant in range(3):
+            rng=random.Random(710+variant);bush=rgba_surface((86,62))
+            pygame.draw.ellipse(bush,(4,17,13,90),(5,43,76,15))
+            for i in range(6):
+                x=14+i*12;y=rng.randrange(18,34);r=rng.randrange(13,20)
+                pygame.draw.circle(bush,(20,61,40),(x+2,y+3),r)
+                pygame.draw.circle(bush,(35+variant*3,98+variant*5,52+variant*4),(x,y),r)
+                pygame.draw.circle(bush,(91,145,73),(x-5,y-6),max(3,r//3))
+            self.bush_sprites.append(bush)
+
+        self.rock_sprites=[]
+        for variant in range(4):
+            rock=rgba_surface((78,58))
+            pygame.draw.ellipse(rock,(4,12,16,95),(7,42,65,13))
+            pts=[(7,43),(10,28),(24,10),(44,5),(65,19),(72,39),(59,49),(22,51)]
+            pygame.draw.polygon(rock,(53+variant*4,68+variant*3,69+variant*3),pts)
+            pygame.draw.polygon(rock,(106,127,122),[pts[1],pts[2],pts[3],pts[4],(40,26)])
+            pygame.draw.polygon(rock,(147,158,143),[pts[2],pts[3],(44,23),(25,26)])
+            pygame.draw.polygon(rock,(31,48,53),pts,2)
+            self.rock_sprites.append(rock)
+
+        self.ruin_sprites=[]
+        for variant in range(3):
+            ruin=rgba_surface((116,132))
+            pygame.draw.ellipse(ruin,(4,12,18,100),(9,111,100,16))
+            stone=(62+variant*5,77+variant*4,83+variant*4)
+            pygame.draw.polygon(ruin,(34,48,58),[(20,116),(16,60),(30,28),(44,22),(49,115)])
+            pygame.draw.polygon(ruin,stone,[(24,113),(23,63),(35,32),(47,30),(54,113)])
+            pygame.draw.polygon(ruin,(48,61,70),[(67,117),(64,52),(78,16),(91,23),(96,117)])
+            pygame.draw.polygon(ruin,(119,139,145),[(71,110),(70,53),(79,27),(86,32),(89,110)])
+            pygame.draw.polygon(ruin,(42,55,64),[(14,49),(28,35),(85,31),(104,48),(100,60),(20,61)])
+            pygame.draw.line(ruin,(119,139,145),(30,48),(87,44),3)
+            self.ruin_sprites.append(ruin)
+
+        self.crystal_sprites=[]
+        for variant in range(3):
+            crystal=rgba_surface((72,112))
+            pygame.draw.ellipse(crystal,(5,18,25,90),(8,94,58,12))
+            for ox,bw,height,col in ((7,19,58,(34,104,135)),(26,22,93,(48,147,166)),(48,17,51,(40,111,139))):
+                poly=[(ox,96),(ox+bw//3,int(96-height*.78)),(ox+bw//2,96-height),(ox+bw,96)]
+                pygame.draw.polygon(crystal,col,poly)
+                pygame.draw.polygon(crystal,(145,223,218),poly,2)
+            self.crystal_sprites.append(crystal)
+
+        self.person_sprites={}
+        outfits={"player":((48,108,119),(31,48,52)),
+                 "echo":((69,139,111),(29,48,39)),
+                 "archivist":((86,116,157),(42,49,72)),
+                 "warden":((144,91,61),(55,39,34))}
+        for name,(coat,pack) in outfits.items():
+            frames=[]
+            for frame in range(3):
+                sprite=rgba_surface((58,78));bob=frame%2
+                pygame.draw.ellipse(sprite,(4,15,20,100),(8,66,43,10))
+                stride=(-3,0,3)[frame]
+                pygame.draw.ellipse(sprite,(24,31,37),(16+stride,56,11,14))
+                pygame.draw.ellipse(sprite,(24,31,37),(32-stride,56,11,14))
+                pygame.draw.rect(sprite,pack,(13,28+bob,31,30),border_radius=7)
+                shape=[(17,28+bob),(11,50+bob),(17,60+bob),(40,60+bob),(47,50+bob),(41,28+bob)]
+                pygame.draw.polygon(sprite,coat,shape)
+                pygame.draw.polygon(sprite,tuple(min(255,v+30) for v in coat),shape,2)
+                pygame.draw.line(sprite,(192,179,139),(29,32+bob),(29,57+bob),2)
+                pygame.draw.line(sprite,coat,(15,33+bob),(9,49+bob),6)
+                pygame.draw.line(sprite,coat,(43,33+bob),(49,48+bob),6)
+                pygame.draw.circle(sprite,(211,181,149),(10,51+bob),4)
+                pygame.draw.circle(sprite,(211,181,149),(49,50+bob),4)
+                pygame.draw.circle(sprite,(220,190,159),(29,20+bob),12)
+                pygame.draw.arc(sprite,(39,43,45),(17,8+bob,24,24),.05,3.12,6)
+                pygame.draw.line(sprite,(111,219,218),(32,19+bob),(40,20+bob),3)
+                frames.append(sprite)
+            self.person_sprites[name]=frames
+        self.menu_vignette=None
+
+    def build_terrain_map(self):
+        rng=random.Random(92026);tile=self.tile_size
+        self.terrain_cols=(WORLD[0]+tile-1)//tile
+        self.terrain_rows=(WORLD[1]+tile-1)//tile
+        terrain=[]
+        for ty in range(self.terrain_rows):
+            row=[]
+            for tx in range(self.terrain_cols):
+                wx=tx*tile+tile//2
+                zone=0 if wx<1080 else 1 if wx<2140 else 2
+                roll=rng.random()
+                if zone==0:kind="forest" if roll<.57 else "grass" if roll<.85 else "moss"
+                elif zone==1:kind="wetstone" if roll<.48 else "stone" if roll<.83 else "moss"
+                else:kind="ash" if roll<.60 else "sand" if roll<.83 else "stone"
+                row.append(kind)
+            terrain.append(row)
+        for ty in range(self.terrain_rows):
+            y=ty*tile+tile//2
+            centre=1605+int(math.sin(y*.0042)*155)+int(math.sin(y*.011)*38)
+            for tx in range(self.terrain_cols):
+                x=tx*tile+tile//2
+                if 1080<=x<2140 and abs(x-centre)<92:
+                    terrain[ty][tx]="water"
+        route=[(500,1150),(440,430),(820,1770),(760,970),(1240,1260),
+               (1510,580),(1710,1060),(1960,1770),(2320,1120),(2600,620),
+               (2860,1780),(3100,1150)]
+        for a,b in zip(route,route[1:]):
+            steps=max(1,int(dist(a,b)/22))
+            for step in range(steps+1):
+                k=step/steps;tx=int((a[0]+(b[0]-a[0])*k)//tile);ty=int((a[1]+(b[1]-a[1])*k)//tile)
+                for oy in (-1,0,1):
+                    for ox in (-1,0,1):
+                        ix,iy=tx+ox,ty+oy
+                        if 0<=ix<self.terrain_cols and 0<=iy<self.terrain_rows:
+                            zone=0 if ix*tile<1080 else 1 if ix*tile<2140 else 2
+                            if zone==0:terrain[iy][ix]="path" if abs(ox)+abs(oy)<=1 else terrain[iy][ix]
+                            elif zone==1 and terrain[iy][ix]!="water":terrain[iy][ix]="stone"
+                            elif zone==2:terrain[iy][ix]="path" if abs(ox)+abs(oy)<=1 else terrain[iy][ix]
+        self.terrain_grid=terrain
+        self.terrain_variants=[[rng.randrange(5) for _ in range(self.terrain_cols)]
+                               for _ in range(self.terrain_rows)]
+
     def make_world(self):
         rng=random.Random(4407)
         safe=[((500,1150),160)]
