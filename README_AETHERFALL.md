@@ -57,7 +57,7 @@ The menu uses the moving in-game forest as its backdrop and provides mouse-hover
 
 The first expedition opens a four-page guided tutorial. It covers movement, gathering, shrine restoration and the Heart Tree. Choose **WEITER** or **ÜBERSPRINGEN** with the mouse, or advance using Enter/Space.
 
-The settings screen has separate draggable sliders for music and sound effects, a mute toggle, fullscreen and tutorial toggles, and a **TESTTON** button. It also reports whether the Pygame mixer initialized and which music source is active. If the credited MP3 cannot be decoded, the game uses a generated ambient-loop fallback. The game still requires a working Ubuntu audio output device; the test tone is intended to help distinguish an in-game audio issue from an operating-system output selection issue.
+The settings screen has separate draggable sliders for music and sound effects, a mute toggle, fullscreen and tutorial toggles, and a **TESTTON** button. It also reports whether the Pygame mixer initialized and which music source is active. If the credited MP3 cannot be decoded, the game uses a generated ambient-loop fallback. On Ubuntu/Linux the game prefers the PulseAudio-compatible interface used by standard PipeWire setups and falls back to ALSA if initialization fails. It uses the system's current default output. The game still requires a working Ubuntu audio output device; the test tone is intended to help distinguish an in-game audio issue from an operating-system output selection issue. When the test tone is silent, open Ubuntu **Settings → Sound → Output**, select the headset or speakers you actually use, and restart the game.
 
 ## Saves
 
