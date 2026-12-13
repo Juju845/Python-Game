@@ -1,4 +1,4 @@
-"""Headless smoke test for AETHERFALL 4.3."""
+"""Headless smoke test for AETHERFALL 4.4."""
 import json
 import os
 import tempfile
@@ -17,6 +17,7 @@ from AETHERFALL import Game, SAVE
 
 game = Game()
 assert len(game.beacons) == 3
+assert len(game.landmarks) == 3
 assert len(game.gather_nodes) >= 30
 echo_nodes = [node for node in game.gather_nodes if node["type"] == "echo"]
 assert len(echo_nodes) == 4
@@ -64,9 +65,38 @@ game.state = "map"
 game.render()
 assert set(game.map_pin_rects) == {0, 1, 2}
 assert set(game.map_row_rects) == {0, 1, 2}
+assert set(game.map_landmark_rects) == {0, 1, 2}
 game.click_map(game.map_row_rects[1].center)
 assert game.map_focus == 1
+game.click_map(game.map_landmark_rects[0].center)
+assert game.map_landmark_focus == 0
 game.state = "playing"
+
+# Discover a handcrafted Dämmerhain landmark and verify version-8 persistence.
+landmark = game.landmarks[0]
+game.player["x"], game.player["y"] = landmark["pos"]
+game.interact()
+assert landmark["id"] in game.discovered_landmarks
+assert game.resources["seed"] == 1
+game.save(quiet=True)
+game.load(quiet=True)
+assert landmark["id"] in game.discovered_landmarks
+
+# Movement accelerates into motion and eases out when controls are released.
+game.player["x"], game.player["y"] = (500.0, 1150.0)
+game.player["vx"] = game.player["vy"] = 0.0
+game.keys = {pygame.K_d}
+start_x = game.player["x"]
+game.move(.10)
+first_velocity = game.player["vx"]
+assert game.player["x"] > start_x
+assert 0 < first_velocity < game.player["speed"]
+game.keys.clear()
+game.move(.10)
+assert 0 < game.player["vx"] < first_velocity
+for _ in range(20):
+    game.move(.10)
+assert abs(game.player["vx"]) < 1.0
 
 # Verify separate audio slider values and settings persistence.
 game.state = "settings"
@@ -148,4 +178,4 @@ assert set((0, 14, 30, 45)).issubset(game.collected)
 assert game.resources["wood"] == 6
 
 pygame.quit()
-print("AETHERFALL 4.3 smoke test: OK")
+print("AETHERFALL 4.4 smoke test: OK")
