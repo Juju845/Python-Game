@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AETHERFALL: THE LAST SIGNAL — cinematic 2D expedition (pygame-ce)."""
+"""AETHERFALL 4.0: Das Flüstern des Waldes — 2D forest adventure (pygame-ce)."""
 from __future__ import annotations
 
 import json
