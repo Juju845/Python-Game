@@ -1853,63 +1853,158 @@ class Game:
                                0, max(0, WORLD[1] - height))
 
     def start_new(self):
-        self.player.update({"x": 500.0, "y": 1150.0, "stamina": 100.0, "walk": 0.0})
+        self.player.update({"x": 500.0, "y": 1150.0, "stamina": 100.0,
+                            "walk": 0.0, "face": (1.0, 0.0)})
         self.activated = set()
         self.collected = set()
         self.read = set()
+        self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
         self.play_time = 0.0
         self.distance = 0.0
         self.autosave_timer = 0.0
-        self.tutorial_step = 0
+        self.tutorial_page = 0
         self.tutorial_done = False
-        self.state = "playing"
+        self.loading_action = "new"
+        self.loading_t = 0.0
+        self.state = "loading"
+        self.keys.clear()
         self.center_camera()
-        self.notice("WILLKOMMEN AUF AETHERFALL. Folge den Signalen.", 5)
+        self.notice("Der Aetherwald wartet auf dich.", 4.0)
         self.save(quiet=True)
-
-    def click_menu(self,position):
-        w,h=self.screen.get_size();scale=self.ui_scale
-        width=min(int(w*.31),int(430*scale));width=max(min(310,w-48),width)
-        x=max(34,int(w*.075));button_h=int(47*scale);gap=int(9*scale);top=int(h*.425)
-        keys=("new","continue","settings","controls","credits","quit")
-        for index,key in enumerate(keys):
-            y=top+index*(button_h+gap)
-            if pygame.Rect(x,y,width,button_h).collidepoint(position):
-                self.activate_menu(key);return
-
+    def click_menu(self, position):
+        for key, rect in self.menu_button_rects.items():
+            if rect.collidepoint(position):
+                if key == "continue" and not SAVE.exists():
+                    return
+                self.activate_menu(key)
+                return
     def activate_menu(self, key):
         self.audio.play("button1")
         if key == "new":
             self.start_new()
         elif key == "continue":
             self.load()
-            self.state = "playing"
+            self.loading_action = "continue"
+            self.loading_t = 0.0
+            self.state = "loading"
             self.center_camera()
         elif key in ("settings", "controls", "credits"):
+            self.settings_return_state = "menu"
             self.state = key
         elif key == "quit":
             self.running = False
+    def set_audio_slider(self, key, mouse_x):
+        rect = self.settings_widgets.get(key)
+        if not rect:
+            return
+        value = clamp((mouse_x - rect.x) / max(1, rect.width), 0.0, 1.0)
+        if key == "music":
+            self.audio.set_music_volume(value)
+        elif key == "sfx":
+            self.audio.set_sfx_volume(value)
+        self.save_settings()
+
+    def click_settings(self, position):
+        widgets = self.settings_widgets
+        for key in ("music", "sfx"):
+            rect = widgets.get(key)
+            if rect and rect.collidepoint(position):
+                self.slider_drag = key
+                self.set_audio_slider(key, position[0])
+                return
+        for key, rect in widgets.items():
+            if key in ("music", "sfx") or not rect.collidepoint(position):
+                continue
+            self.audio.play("button1")
+            if key == "mute":
+                self.audio.toggle()
+            elif key == "tutorial":
+                self.tutorial = not self.tutorial
+            elif key == "fullscreen":
+                self.toggle_fullscreen()
+            elif key == "test":
+                self.audio.test_tone()
+            elif key == "back":
+                self.state = getattr(self, "settings_return_state", "menu")
+            self.save_settings()
+            return
+
+    def click_pause(self, position):
+        for key, rect in self.pause_widgets.items():
+            if not rect.collidepoint(position):
+                continue
+            self.audio.play("button1")
+            if key == "resume":
+                self.state = "playing"
+                self.keys.clear()
+            elif key == "save":
+                self.save()
+            elif key == "settings":
+                self.settings_return_state = "paused"
+                self.state = "settings"
+            elif key == "menu":
+                self.save(quiet=True)
+                self.state = "menu"
+                self.keys.clear()
+            return
+
+    def click_tutorial(self, position):
+        for key, rect in self.tutorial_widgets.items():
+            if not rect.collidepoint(position):
+                continue
+            self.audio.play("button1")
+            if key == "skip" or self.tutorial_page >= 3:
+                self.tutorial_done = True
+                self.state = "playing"
+                self.save(quiet=True)
+                self.keys.clear()
+                return
+            self.tutorial_page += 1
+            if self.tutorial_page >= 4:
+                self.tutorial_done = True
+                self.state = "playing"
+                self.save(quiet=True)
+                self.keys.clear()
+            return
 
     def event(self, event):
         if event.type == pygame.QUIT:
             self.running = False
         elif event.type == pygame.MOUSEMOTION:
             self.mouse = event.pos
+            if self.slider_drag:
+                self.set_audio_slider(self.slider_drag, event.pos[0])
+        elif event.type == pygame.MOUSEBUTTONUP:
+            if event.button == 1:
+                self.slider_drag = None
         elif event.type == pygame.VIDEORESIZE and not self.fullscreen:
             self.windowed_size = event.size
-            self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+            self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE | pygame.DOUBLEBUF)
+            self.menu_vignette = None
+            self.menu_background_cache.clear()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.state == "menu":
                 self.click_menu(event.pos)
+            elif self.state == "settings":
+                self.click_settings(event.pos)
+            elif self.state == "paused":
+                self.click_pause(event.pos)
+            elif self.state == "tutorial":
+                self.click_tutorial(event.pos)
         elif event.type == pygame.KEYDOWN:
             self.keys.add(event.key)
             if event.key == pygame.K_F11:
                 self.toggle_fullscreen()
                 return
+
             if self.state == "intro":
                 if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
                     self.state = "menu"
-                    self.timer = 0
+                    self.timer = 0.0
+            elif self.state == "loading":
+                if event.key in (pygame.K_SPACE, pygame.K_RETURN):
+                    self.loading_t = 1.65
+                    self.finish_loading()
             elif self.state == "menu":
                 if event.key in (pygame.K_UP, pygame.K_w):
                     self.menu_selection = (self.menu_selection - 1) % 6
@@ -1920,14 +2015,20 @@ class Game:
                                         "controls", "credits", "quit")[self.menu_selection])
                 elif event.key == pygame.K_ESCAPE:
                     self.running = False
+            elif self.state == "tutorial":
+                if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_RIGHT):
+                    self.click_tutorial(self.tutorial_widgets.get("next", pygame.Rect(0, 0, 0, 0)).center)
+                elif event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                    self.tutorial_done = True
+                    self.state = "playing"
+                    self.save(quiet=True)
+                    self.keys.clear()
             elif self.state == "playing":
                 if event.key == pygame.K_ESCAPE:
                     self.state = "paused"
                     self.keys.clear()
                 elif event.key == pygame.K_e:
                     self.interact()
-                elif event.key == pygame.K_q:
-                    self.scan()
                 elif event.key == pygame.K_F5:
                     self.save()
                 elif event.key == pygame.K_F3:
@@ -1940,71 +2041,49 @@ class Game:
                 elif event.key == pygame.K_j:
                     self.state = "archive"
                 elif event.key == pygame.K_t:
-                    self.tutorial = not self.tutorial
-                    self.save_settings()
-                elif event.key == pygame.K_h:
-                    self.state = "menu"
-                    self.save(quiet=True)
-            elif self.state in ("paused", "inventory", "archive", "map", "memory"):
-                if self.state == "paused" and event.key == pygame.K_F5:
-                    self.save()
-                elif self.state == "paused" and event.key == pygame.K_h:
-                    self.state = "menu"
-                    self.save(quiet=True)
-                elif event.key in (pygame.K_ESCAPE, pygame.K_RETURN,
-                                   pygame.K_TAB, pygame.K_m, pygame.K_j):
-                    was_memory = self.state == "memory"
+                    self.tutorial_page = 0
+                    self.state = "tutorial"
+            elif self.state == "paused":
+                if event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE):
                     self.state = "playing"
                     self.keys.clear()
-                    if was_memory:
-                        self.read.add(self.active_memory["id"])
-                        self.save(quiet=True)
-            elif self.state in ("settings", "controls", "credits"):
+                elif event.key == pygame.K_F5:
+                    self.save()
+            elif self.state in ("inventory", "archive", "map", "memory"):
+                if event.key in (pygame.K_ESCAPE, pygame.K_RETURN,
+                                 pygame.K_TAB, pygame.K_m, pygame.K_j):
+                    self.state = "playing"
+                    self.keys.clear()
+            elif self.state == "settings":
+                if event.key == pygame.K_ESCAPE:
+                    self.state = getattr(self, "settings_return_state", "menu")
+                    self.slider_drag = None
+                elif event.key in (pygame.K_LEFT, pygame.K_DOWN):
+                    self.audio.set_music_volume(self.audio.music_volume - 0.05)
+                    self.save_settings()
+                elif event.key in (pygame.K_RIGHT, pygame.K_UP):
+                    self.audio.set_music_volume(self.audio.music_volume + 0.05)
+                    self.save_settings()
+                elif event.key == pygame.K_m:
+                    self.audio.toggle()
+                    self.save_settings()
+                elif event.key == pygame.K_t:
+                    self.tutorial = not self.tutorial
+                    self.save_settings()
+            elif self.state in ("controls", "credits"):
                 if event.key == pygame.K_ESCAPE:
                     self.state = "menu"
-                elif self.state == "settings":
-                    if event.key in (pygame.K_LEFT, pygame.K_DOWN):
-                        self.audio.set_volume(self.audio.volume - 0.05)
-                        self.save_settings()
-                    elif event.key in (pygame.K_RIGHT, pygame.K_UP):
-                        self.audio.set_volume(self.audio.volume + 0.05)
-                        self.save_settings()
-                    elif event.key == pygame.K_m:
-                        self.audio.toggle()
-                        self.save_settings()
-                    elif event.key == pygame.K_t:
-                        self.tutorial = not self.tutorial
-                        self.save_settings()
             elif self.state == "victory" and event.key == pygame.K_RETURN:
                 self.start_new()
         elif event.type == pygame.KEYUP:
             self.keys.discard(event.key)
-
     def run(self):
         while self.running:
             dt = min(self.clock.tick(60) / 1000.0, 0.04)
             for event in pygame.event.get():
                 self.event(event)
             self.update(dt)
-            if (self.state == "playing" and len(self.activated) == 6
-                    and len(self.collected) == 8
-                    and dist((self.player["x"], self.player["y"]), (3100, 1150)) < 92):
-                self.state = "victory"
-                self.audio.play("mission_clear_se")
-            self.draw()
+            self.render()
             pygame.display.flip()
         self.save(quiet=True)
         pygame.quit()
-
-
-if __name__ == "__main__":
-    try:
-        Game().run()
-    except Exception:
-        import traceback
-        traceback.print_exc()
-        try:
-            pygame.quit()
-        except Exception:
-            pass
-        input("AETHERFALL wurde beendet. Enter zum Schließen...")
