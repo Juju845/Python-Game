@@ -868,6 +868,279 @@ class Game:
         self.text(self.screen,"LEERTASTE  •  ÜBERSPRINGEN",
                   (cx,int(h*.86)),11,(alpha,alpha+4,alpha),"midtop")
 
+    def draw_ground(self):
+        surface=self.screen;w,h=surface.get_size();cx,cy=self.camera
+        surface.fill((13,29,25));tile=self.tile_size
+        x0=max(0,int(cx//tile));y0=max(0,int(cy//tile))
+        x1=min(self.terrain_cols,int((cx+w)//tile)+2)
+        y1=min(self.terrain_rows,int((cy+h)//tile)+2)
+        for ty in range(y0,y1):
+            for tx in range(x0,x1):
+                kind=self.terrain_grid[ty][tx]
+                sprite=self.tile_sprites[kind][self.terrain_variants[ty][tx]]
+                surface.blit(sprite,(tx*tile-int(cx),ty*tile-int(cy)))
+        for index in range(22):
+            wx=(index*193+int(self.elapsed*11))%WORLD[0]
+            wy=(index*317+int(math.sin(self.elapsed*.3+index)*36))%WORLD[1]
+            sx,sy=int(wx-cx),int(wy-cy)
+            if 0<=sx<w and 0<=sy<h:
+                zone=0 if wx<1080 else 1 if wx<2140 else 2
+                if zone==0:pygame.draw.circle(surface,(125,173,96),(sx,sy),1)
+                elif zone==1:pygame.draw.arc(surface,(104,169,174),(sx-5,sy-3,13,7),.2,2.6,1)
+                else:pygame.draw.circle(surface,(165,122,90),(sx,sy),1)
+        for boundary,colour in ((1080,(126,172,118)),(2140,(149,144,111))):
+            bx=int(boundary-cx)
+            if -2<=bx<=w+2:
+                pygame.draw.line(surface,(30,55,48),(bx,0),(bx,h),4)
+                pygame.draw.line(surface,colour,(bx+2,0),(bx+2,h),1)
+
+    def draw_obstacle(self,item):
+        rect=item["rect"];cx,cy=self.camera
+        x=int(rect.centerx-cx);ground=int(rect.bottom-cy+item["size"]*.22)
+        size=item["size"];kind=item["kind"];variant=item["variant"]
+        if kind=="tree":
+            sprite=self.tree_sprites[variant%len(self.tree_sprites)]
+            width=max(72,int(size*2.8));height=max(88,int(size*3.05))
+        elif kind=="bush":
+            sprite=self.bush_sprites[variant%len(self.bush_sprites)]
+            width=max(58,int(size*2.1));height=max(44,int(size*1.48))
+        elif kind=="rock":
+            sprite=self.rock_sprites[variant%len(self.rock_sprites)]
+            width=max(54,int(size*1.75));height=max(42,int(size*1.3))
+        elif kind=="crystal":
+            sprite=self.crystal_sprites[variant%len(self.crystal_sprites)]
+            width=max(50,int(size*1.55));height=max(80,int(size*2.15))
+        else:
+            sprite=self.ruin_sprites[variant%len(self.ruin_sprites)]
+            width=max(86,int(size*2.3));height=max(96,int(size*2.6))
+        if (width,height)!=sprite.get_size():
+            sprite=pygame.transform.smoothscale(sprite,(width,height))
+        self.screen.blit(sprite,(x-width//2,ground-height))
+        if kind=="crystal":self.glow((x,ground-height//2),"cyan",.52)
+
+    def world_point(self,position):
+        return (int(position[0]-self.camera[0]),int(position[1]-self.camera[1]))
+
+    def draw_beacon(self,beacon):
+        x,y=self.world_point(beacon["pos"])
+        if x<-150 or y<-180 or x>self.screen.get_width()+150 or y>self.screen.get_height()+180:return
+        colour=C["mint"] if beacon["id"] in self.activated else ZONES[beacon["zone"]]["accent"]
+        pulse=math.sin(self.elapsed*2.2+beacon["id"])*5
+        pygame.draw.ellipse(self.screen,(4,16,25),(x-42,y+22,84,25))
+        pygame.draw.ellipse(self.screen,(18,53,66),(x-38,y-17,76,58),2)
+        pygame.draw.ellipse(self.screen,colour,(x-31,y-12,62,48),1)
+        for side in (-1,1):
+            pygame.draw.line(self.screen,(58,105,117),(x+side*27,y+9),(x+side*22,y-35),5)
+            pygame.draw.line(self.screen,colour,(x+side*27,y+9),(x+side*22,y-35),2)
+            pygame.draw.circle(self.screen,colour,(x+side*22,y-37),4)
+        core=[(x,y-44-int(pulse)),(x+13,y-20),(x,y+4),(x-13,y-20)]
+        pygame.draw.polygon(self.screen,(37,117,139),core)
+        pygame.draw.polygon(self.screen,(161,244,236),core,2)
+        pygame.draw.line(self.screen,(217,255,249),(x,y-40-int(pulse)),(x,y-4),2)
+        if beacon["id"] in self.activated:
+            pygame.draw.circle(self.screen,colour,(x,y-20),8,2)
+            for i in range(3):
+                radius=int(37+i*9+3*math.sin(self.elapsed*1.5+i))
+                pygame.draw.ellipse(self.screen,(*colour,150),
+                                    (x-radius,y-20-radius//3,radius*2,radius*2//3),1)
+        self.glow((x,y-20),"mint" if beacon["id"] in self.activated else
+                  ("cyan" if beacon["zone"]==1 else "gold" if beacon["zone"]==2 else "mint"),.82)
+
+    def draw_memory(self,memory):
+        x,y=self.world_point(memory["pos"])
+        if x<-55 or y<-55 or x>self.screen.get_width()+55 or y>self.screen.get_height()+55:return
+        collected=memory["id"] in self.collected
+        colour=(92,113,125) if collected else C["pink"]
+        angle=self.elapsed*1.1+memory["id"]
+        y+=int(math.sin(self.elapsed*2.3+memory["id"])*5)
+        pygame.draw.ellipse(self.screen,(4,11,21),(x-18,y+19,36,10))
+        points=[]
+        for i in range(4):
+            theta=angle+i*math.pi/2
+            points.append((int(x+math.cos(theta)*12),int(y+math.sin(theta)*19)))
+        pygame.draw.polygon(self.screen,(84,49,131),points)
+        pygame.draw.polygon(self.screen,colour,points,2)
+        pygame.draw.line(self.screen,(245,221,255),(x,y-15),(x,y+11),2)
+        if not collected:self.glow((x,y),"pink",.48)
+
+    def draw_person(self,position,coat,hair,walking=0.0,facing=(1.0,0.0),is_player=False):
+        x,y=self.world_point(position)
+        if is_player:
+            name="player";step=int(walking*1.15)%3 if walking else 0
+        else:
+            name="echo"
+            if coat[2]>175:name="archivist"
+            elif coat[0]>120:name="warden"
+            step=int(walking*1.1)%3
+        sprite=self.person_sprites[name][step]
+        fx,fy=facing
+        if abs(fx)>abs(fy) and fx<0:sprite=pygame.transform.flip(sprite,True,False)
+        if abs(fy)>abs(fx) and fy<0:
+            sprite=sprite.copy()
+            pygame.draw.ellipse(sprite,(33,48,45),(17,7,24,23))
+        self.screen.blit(sprite,(x-sprite.get_width()//2,y-sprite.get_height()+11))
+
+    def draw_npc(self,npc):
+        x,y=npc["pos"];sx,sy=self.world_point((x,y))
+        if -70<sx<self.screen.get_width()+70 and -70<sy<self.screen.get_height()+70:
+            self.draw_person(npc["pos"],npc["coat"],npc["hair"],
+                             self.elapsed*1.2+npc["pos"][0]*.01,(1.0,0.0),False)
+            self.text(self.screen,npc["name"],(sx,sy-48),10,C["white"],"midbottom",True)
+            self.glow((sx,sy-18),"cyan",.38)
+
+    def draw_portal(self):
+        x,y=self.world_point((3100,1150))
+        if not (-170<x<self.screen.get_width()+170 and -200<y<self.screen.get_height()+200):return
+        active=len(self.activated)==6 and len(self.collected)==8
+        colour=C["cyan"] if active else (68,99,116)
+        pulse=int(5*math.sin(self.elapsed*2.4))
+        pygame.draw.ellipse(self.screen,(3,11,20),(x-66,y+66,132,24))
+        pygame.draw.ellipse(self.screen,(28,56,73),(x-48,y-88,96,180),8)
+        pygame.draw.ellipse(self.screen,colour,(x-39-pulse,y-80-pulse,78+pulse*2,164+pulse*2),3)
+        pygame.draw.arc(self.screen,(142,235,255),(x-31,y-70,62,145),.3,2.8,2)
+        pygame.draw.arc(self.screen,(80,163,203),(x-31,y-70,62,145),3.4,6.0,2)
+        if active:
+            self.glow((x,y),"cyan",1.45)
+            for index in range(5):
+                angle=self.elapsed*(.55+index*.05)+index*math.tau/5
+                pygame.draw.circle(self.screen,C["mint"],
+                                   (x+int(math.cos(angle)*57),y+int(math.sin(angle)*90)),3)
+
+    def draw_scan(self):
+        if self.scan_t<=0:return
+        px,py=self.world_point((self.player["x"],self.player["y"]))
+        radius=int(470*(1-self.scan_t/4.4))
+        pygame.draw.circle(self.screen,(75,204,235),(px,py),radius,2)
+        pygame.draw.circle(self.screen,(35,104,140),(px,py),max(1,radius-4),1)
+        for beacon in self.beacons:
+            if beacon["id"] not in self.activated:
+                pygame.draw.circle(self.screen,C["gold"],self.world_point(beacon["pos"]),32,2)
+        for memory in self.memories:
+            if memory["id"] not in self.collected:
+                pygame.draw.circle(self.screen,C["pink"],self.world_point(memory["pos"]),25,2)
+
+    def draw_fireflies(self):
+        cx,cy=self.camera
+        for x,y,phase,speed in self.fireflies:
+            sx=int(x-cx);sy=int(y-cy+math.sin(phase+self.elapsed*.7)*7)
+            if 0<=sx<self.screen.get_width() and 0<=sy<self.screen.get_height():
+                if math.sin((phase+self.elapsed*.7)*2)>-.25:
+                    pygame.draw.circle(self.screen,(106,225,164),(sx,sy),2)
+                    if int((phase+self.elapsed)*3)%4==0:self.glow((sx,sy),"mint",.26)
+
+    def draw_lighting(self):
+        px,py=self.world_point((self.player["x"],self.player["y"]))
+        self.glow((px,py),"cyan",.72)
+        for beacon in self.beacons:
+            if beacon["id"] in self.activated:
+                bx,by=self.world_point(beacon["pos"])
+                if -180<bx<self.screen.get_width()+180 and -180<by<self.screen.get_height()+180:
+                    self.glow((bx,by-20),"mint",.84)
+
+    def draw_world(self):
+        self.draw_ground();cx,cy=self.camera;w,h=self.screen.get_size()
+        queue=[]
+        for obstacle in self.obstacles:
+            rect=obstacle["rect"]
+            if rect.right<cx-120 or rect.left>cx+w+120 or rect.bottom<cy-170 or rect.top>cy+h+120:continue
+            queue.append((rect.bottom,"obstacle",obstacle))
+        for memory in self.memories:
+            if -80<memory["pos"][0]-cx<w+80 and -80<memory["pos"][1]-cy<h+80:
+                queue.append((memory["pos"][1],"memory",memory))
+        for beacon in self.beacons:
+            if -140<beacon["pos"][0]-cx<w+140 and -150<beacon["pos"][1]-cy<h+150:
+                queue.append((beacon["pos"][1]+28,"beacon",beacon))
+        for npc in self.npcs:
+            if -80<npc["pos"][0]-cx<w+80 and -80<npc["pos"][1]-cy<h+80:
+                queue.append((npc["pos"][1]+28,"npc",npc))
+        if -180<3100-cx<w+180 and -180<1150-cy<h+180:queue.append((1170,"portal",None))
+        queue.append((self.player["y"]+32,"player",None))
+        for _,kind,obj in sorted(queue,key=lambda item:item[0]):
+            if kind=="obstacle":self.draw_obstacle(obj)
+            elif kind=="memory":self.draw_memory(obj)
+            elif kind=="beacon":self.draw_beacon(obj)
+            elif kind=="npc":self.draw_npc(obj)
+            elif kind=="portal":self.draw_portal()
+            else:self.draw_person((self.player["x"],self.player["y"]),
+                                  (46,107,130),(37,47,61),self.player["walk"],
+                                  self.player["face"],True)
+        for particle in self.particles:particle.draw(self.screen,self.camera)
+        self.draw_scan();self.draw_fireflies();self.draw_lighting()
+
+    def draw_minimap(self):
+        w,h=self.screen.get_size();scale=self.ui_scale
+        box_w=int(196*scale);box_h=int(138*scale)
+        x=w-box_w-int(22*scale);y=h-box_h-int(22*scale)
+        self.panel((x,y,box_w,box_h),210,(139,174,108))
+        inner=pygame.Rect(x+12,y+25,box_w-24,box_h-39)
+        pygame.draw.rect(self.screen,(9,25,30),inner,border_radius=5)
+        colours=((31,78,56),(31,63,82),(89,58,43))
+        for i,zone in enumerate(ZONES):
+            left=inner.x+int(inner.w*zone["x"]/WORLD[0])
+            width=max(1,int(inner.w*zone["w"]/WORLD[0]))
+            pygame.draw.rect(self.screen,colours[i],(left,inner.y,width,inner.h))
+        for beacon in self.beacons:
+            bx=inner.x+int(beacon["pos"][0]/WORLD[0]*inner.w)
+            by=inner.y+int(beacon["pos"][1]/WORLD[1]*inner.h)
+            pygame.draw.circle(self.screen,C["mint"] if beacon["id"] in self.activated else C["gold"],(bx,by),3)
+        for memory in self.memories:
+            if memory["id"] not in self.collected:
+                mx=inner.x+int(memory["pos"][0]/WORLD[0]*inner.w)
+                my=inner.y+int(memory["pos"][1]/WORLD[1]*inner.h)
+                pygame.draw.circle(self.screen,C["pink"],(mx,my),2)
+        px=inner.x+int(self.player["x"]/WORLD[0]*inner.w)
+        py=inner.y+int(self.player["y"]/WORLD[1]*inner.h)
+        pygame.draw.circle(self.screen,C["white"],(px,py),4)
+        self.text(self.screen,"KARTE",(x+13,y+7),9,(193,211,172),bold=True)
+
+    def draw_hud(self):
+        w,h=self.screen.get_size();scale=self.ui_scale
+        left_w=int(318*scale)
+        self.panel((int(20*scale),int(20*scale),left_w,int(115*scale)),215,(139,174,108))
+        x=int(39*scale)
+        self.text(self.screen,"EXPEDITION  /  AETHERFALL",(x,int(34*scale)),11,(190,220,153),bold=True)
+        self.text(self.screen,"SECHS SIGNALE",(x,int(58*scale)),12,(185,200,170),bold=True)
+        self.text(self.screen,f"{len(self.activated)} / 6",(x,int(77*scale)),22,C["white"],bold=True)
+        bar_x=x+int(80*scale);bar_y=int(91*scale);bar_w=int(195*scale)
+        pygame.draw.rect(self.screen,(25,47,38),(bar_x,bar_y,bar_w,int(7*scale)),border_radius=4)
+        pygame.draw.rect(self.screen,(160,205,127),
+                         (bar_x,bar_y,int(bar_w*len(self.activated)/6),int(7*scale)),border_radius=4)
+        self.text(self.screen,"FRAGMENTE "+str(len(self.collected))+"/8",
+                  (x,int(111*scale)),10,(207,159,223))
+        energy_w=int(220*scale);ex=w-energy_w-int(22*scale)
+        self.panel((ex,int(20*scale),energy_w,int(74*scale)),215,(139,174,108))
+        self.text(self.screen,"AUSDAUER",(ex+16*scale,31*scale),10,(185,200,170),bold=True)
+        bar=pygame.Rect(ex+16*scale,56*scale,energy_w-32*scale,10*scale)
+        pygame.draw.rect(self.screen,(26,48,41),bar,border_radius=5)
+        fill=bar.copy();fill.width=int(bar.width*self.player["stamina"]/100)
+        pygame.draw.rect(self.screen,(160,205,127),fill,border_radius=5)
+        zone=next((z["name"] for z in ZONES if z["x"]<=self.player["x"]<z["x"]+z["w"]),"RAND")
+        self.text(self.screen,zone,(w//2,int(25*scale)),12,(235,239,211),"midtop",True)
+        target=self.nearest()
+        if target and target[0]<190:
+            pw=int(385*scale);ph=int(72*scale);px=w//2-pw//2;py=h-ph-int(25*scale)
+            self.panel((px,py,pw,ph),228,(179,177,106))
+            self.text(self.screen,"E  INTERAGIEREN" if target[0]<100 else "SIGNAL IN REICHWEITE",
+                      (w//2,py+13*scale),10,(225,220,165),"midtop",True)
+            self.text(self.screen,target[2].get("name",target[2].get("title","")),
+                      (w//2,py+36*scale),17,C["white"],"midtop")
+        if self.banner_t>0:
+            bw=min(int(670*scale),w-40);bx=(w-bw)//2
+            self.panel((bx,int(112*scale),bw,int(43*scale)),230,(139,174,108))
+            self.text(self.screen,self.banner,(w//2,int(134*scale)),12,C["white"],"center")
+        if self.tutorial and not self.tutorial_done and self.tutorial_step<4:
+            tips=("Bewege dich mit WASD oder den Pfeiltasten.",
+                  "Drücke Q, um den Puls-Scanner zu verwenden.",
+                  "Finde einen Signalanker und drücke E.",
+                  "Sammle ein Erinnerungsfragment und lies es.")
+            ty=h-int(91*scale)
+            self.panel((int(20*scale),ty,int(445*scale),int(70*scale)),224,(179,177,106))
+            self.text(self.screen,"ERSTE SCHRITTE",(int(37*scale),ty+11*scale),10,(225,212,151),bold=True)
+            self.text(self.screen,tips[self.tutorial_step],(int(37*scale),ty+36*scale),12,C["white"])
+        self.draw_minimap()
+        if self.show_fps:self.text(self.screen,str(int(self.clock.get_fps()))+" FPS",(w-12,h-10),11,(178,220,151),"bottomright")
+
+
     def draw_overlay_base(self, title, subtitle=""):
         w, h = self.screen.get_size()
         shade = rgba_surface((w, h))
