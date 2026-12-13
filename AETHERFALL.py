@@ -232,6 +232,7 @@ class Game:
         self.autosave_timer = 0.0
         self.menu_camera = [0.0, 0.0]
         self.title_cache = {}
+        self.scaled_sprite_cache = {}
         self.menu_vignette = None
         self.make_art_assets()
         self.make_world()
@@ -899,22 +900,25 @@ class Game:
         x=int(rect.centerx-cx);ground=int(rect.bottom-cy+item["size"]*.22)
         size=item["size"];kind=item["kind"];variant=item["variant"]
         if kind=="tree":
-            sprite=self.tree_sprites[variant%len(self.tree_sprites)]
+            base=self.tree_sprites[variant%len(self.tree_sprites)]
             width=max(72,int(size*2.8));height=max(88,int(size*3.05))
         elif kind=="bush":
-            sprite=self.bush_sprites[variant%len(self.bush_sprites)]
+            base=self.bush_sprites[variant%len(self.bush_sprites)]
             width=max(58,int(size*2.1));height=max(44,int(size*1.48))
         elif kind=="rock":
-            sprite=self.rock_sprites[variant%len(self.rock_sprites)]
+            base=self.rock_sprites[variant%len(self.rock_sprites)]
             width=max(54,int(size*1.75));height=max(42,int(size*1.3))
         elif kind=="crystal":
-            sprite=self.crystal_sprites[variant%len(self.crystal_sprites)]
+            base=self.crystal_sprites[variant%len(self.crystal_sprites)]
             width=max(50,int(size*1.55));height=max(80,int(size*2.15))
         else:
-            sprite=self.ruin_sprites[variant%len(self.ruin_sprites)]
+            base=self.ruin_sprites[variant%len(self.ruin_sprites)]
             width=max(86,int(size*2.3));height=max(96,int(size*2.6))
-        if (width,height)!=sprite.get_size():
-            sprite=pygame.transform.smoothscale(sprite,(width,height))
+        key=(kind,variant,width,height)
+        sprite=self.scaled_sprite_cache.get(key)
+        if sprite is None:
+            sprite=base if base.get_size()==(width,height) else pygame.transform.smoothscale(base,(width,height))
+            self.scaled_sprite_cache[key]=sprite
         self.screen.blit(sprite,(x-width//2,ground-height))
         if kind=="crystal":self.glow((x,ground-height//2),"cyan",.52)
 
