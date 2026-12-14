@@ -1,4 +1,4 @@
-"""Headless smoke test for AETHERFALL 4.5."""
+"""Headless smoke test for AETHERFALL 4.6 living-world systems."""
 import json
 import os
 import tempfile
@@ -16,6 +16,12 @@ import pygame
 from AETHERFALL import Game, SAVE
 
 game = Game()
+
+def finish_dialogue():
+    while game.state == "dialogue":
+        game.dialogue_chars = 100000
+        game.advance_dialogue()
+
 assert len(game.beacons) == 3
 assert len(game.landmarks) == 3
 assert len(game.caves) == 2
@@ -34,6 +40,11 @@ assert [len(shrine["trial"]) for shrine in game.beacons] == [3, 4, 5]
 assert set(game.resources) == {"wood", "stone", "herb", "seed"}
 assert hasattr(game.audio, "set_music_volume")
 assert hasattr(game.audio, "set_sfx_volume")
+assert hasattr(game, "update_world_clock")
+assert hasattr(game, "update_npc_routines")
+assert hasattr(game, "update_world_event")
+assert game.clock_label().count(":") == 1
+assert game.audio.generated_music is not None
 
 # Render the complete navigation flow and every major gameplay overlay.
 for screen in ("intro", "menu", "settings", "controls", "credits",
@@ -60,8 +71,54 @@ game.player["x"], game.player["y"] = game.npcs[0]["pos"]
 game.interact()
 assert game.state == "dialogue"
 game.render()
+game.update(.5)
+assert game.dialogue_chars > 0
+first_line = game.dialogue_lines[0]
 game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE))
+assert game.dialogue_chars == len(first_line)
+game.event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE))
+assert game.dialogue_index == 1
+finish_dialogue()
 assert game.state == "playing"
+
+# Mira's first contract is a resource objective that unlocks her shrine.
+game.resources["wood"] = 2
+game.resources["herb"] = 3
+game.player["x"], game.player["y"] = game.npcs[0]["pos"]
+game.interact()
+assert game.quest_state["mira"] == 2
+assert 0 in game.quest_marks
+finish_dialogue()
+
+# Elian's materials contract unlocks the Moosruinen resonance.
+game.player["x"], game.player["y"] = game.npcs[1]["pos"]
+game.interact()
+assert game.quest_state["elian"] == 1
+finish_dialogue()
+game.resources["stone"] = 3
+game.resources["seed"] = 2
+game.interact()
+assert game.quest_state["elian"] == 2
+assert 1 in game.quest_marks
+finish_dialogue()
+
+# The world clock advances and its formatted time remains valid.
+clock_before = game.world_clock
+game.update_world_clock(30.0)
+assert game.world_clock != clock_before
+assert game.clock_label().count(":") == 1
+
+# Revealed limited-time forest events reward supplies and restore focus.
+game.player["x"], game.player["y"] = (1000.0, 2150.0)
+game.world_event = {"name": "TESTLICHT", "pos": (1000.0, 2150.0),
+                    "zone": 0, "time_left": 20.0, "pulse": 0.0}
+game.scan_t = 3.0
+events_before = game.world_events_found
+seeds_before = game.resources["seed"]
+game.interact()
+assert game.world_event is None
+assert game.world_events_found == events_before + 1
+assert game.resources["seed"] == seeds_before + 1
 
 # Verify the Echosucher reveals hidden memories for a limited time.
 game.scan()
@@ -125,6 +182,19 @@ assert cave["id"] in game.cave_rewards_claimed
 game.cave_player["x"], game.cave_player["y"] = (120, 555)
 game.interact_cave()
 assert game.state == "playing"
+
+# The Waldhüter asks for two echoes and one solved cave before unlocking the final shrine.
+warden_echoes = {node["id"] for node in echo_nodes[:2]}
+game.echoes.update(warden_echoes)
+game.collected.update(warden_echoes)
+game.player["x"], game.player["y"] = game.npcs[2]["pos"]
+game.interact()
+assert game.quest_state["warden"] == 1
+finish_dialogue()
+game.interact()
+assert game.quest_state["warden"] == 2
+assert 2 in game.quest_marks
+finish_dialogue()
 
 # The Echosucher reveals a hidden cache, and the cache reward is persistent.
 cache = game.secret_caches[0]
@@ -263,4 +333,4 @@ assert set((0, 14, 30, 45)).issubset(game.collected)
 assert game.resources["wood"] == 6
 
 pygame.quit()
-print("AETHERFALL 4.5 smoke test: OK")
+print("AETHERFALL 4.6 living-world smoke test: OK")
