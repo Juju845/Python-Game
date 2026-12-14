@@ -1396,8 +1396,10 @@ class Game:
         pos = random.choice(self.world_event_points[zone])
         names = {"clear": "WANDERLICHT", "rain": "MONDTAUTROPFEN",
                  "fog": "NEBELBLÜTE", "storm": "STURMSPLITTER"}
+        is_night = self.world_clock >= 20.0 or self.world_clock < 5.0
+        event_name = "NACHTFLÜSTERN" if is_night else names[self.weather]
         self.world_event = {
-            "name": names[self.weather], "pos": pos, "zone": zone,
+            "name": event_name, "pos": pos, "zone": zone,
             "time_left": 48.0, "pulse": random.random() * math.tau
         }
         self.notice("WALDEREIGNIS  ·  Ein Aethersignal flackert. Nutze Q, um es zu finden.", 4.0)
@@ -2499,7 +2501,7 @@ class Game:
             pygame.draw.circle(self.screen, light, (x + 10, y - 6 + bob), 1)
             return
         facing = 1 if math.cos(animal["angle"]) >= 0 else -1
-        leg = int(math.sin(animal["phase"] * 2.0) * 3)
+        leg = 0 if animal["mode"] in ("rest", "forage") else int(math.sin(animal["phase"] * 2.0) * 3)
         width = 25 if species == "deer" else 20 if species == "fox" else 17
         height = 13 if species == "deer" else 11
         pygame.draw.ellipse(self.screen, (8, 18, 12), (x - width, y + 7, width * 2, 8))
@@ -2507,7 +2509,7 @@ class Game:
         pygame.draw.ellipse(self.screen, fur, (x - width + 3, y - height - 2,
                                                width * 2 - 7, height * 2 - 2))
         head_x = x + facing * (width - 1)
-        head_y = y - height - 4 + bob
+        head_y = y - height - 4 + bob + (5 if animal["mode"] == "forage" else 0)
         head_r = 8 if species == "deer" else 7
         pygame.draw.circle(self.screen, fur, (head_x, head_y), head_r)
         pygame.draw.circle(self.screen, light, (head_x + facing * 2, head_y - 2), 3)
@@ -2991,7 +2993,7 @@ class Game:
         x, y = self.world_point(event["pos"])
         pulse = 0.5 + 0.5 * math.sin(self.elapsed * 4.0 + event.get("pulse", 0.0))
         radius = int(20 + pulse * 8)
-        self.glow((x, y), "gold", 0.58 + pulse * 0.28)
+        self.glow((x, y), "mint" if event["name"] == "NACHTFLÜSTERN" else "gold", 0.58 + pulse * 0.28)
         pygame.draw.circle(self.screen, (218, 213, 147), (x, y), radius, 2)
         pygame.draw.circle(self.screen, (247, 237, 191), (x, y), max(3, radius // 4))
         for index in range(3):
