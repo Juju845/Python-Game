@@ -1,6 +1,7 @@
 """Headless smoke test for AETHERFALL 4.6 living-world systems."""
 import json
 import os
+import random
 import tempfile
 import sys
 from pathlib import Path
@@ -232,8 +233,23 @@ game.player["x"], game.player["y"] = (500.0, 500.0)
 game.update_animals(.1)
 assert animal["mode"] == "flee"
 
-# Animals can enter natural resting and foraging states between walks.
-assert any(animal["mode"] in ("roam", "forage", "rest", "flee") for animal in game.animals)
+# Animals can enter natural foraging states and pause movement while feeding.
+all_animals = game.animals
+forage_animal = all_animals[1]
+game.animals = [forage_animal]
+forage_animal["mode"] = "roam"
+forage_animal["timer"] = 0.0
+forage_animal["target"] = (forage_animal["x"], forage_animal["y"])
+game.player["x"], game.player["y"] = (5000.0, 5000.0)
+game.weather = "clear"
+game.world_clock = 8.0
+random.seed(1)
+game.update_animals(.01)
+assert forage_animal["mode"] == "forage"
+forage_pos = (forage_animal["x"], forage_animal["y"])
+game.update_animals(.2)
+assert (forage_animal["x"], forage_animal["y"]) == forage_pos
+game.animals = all_animals
 
 # Movement accelerates into motion and eases out when controls are released.
 game.player["x"], game.player["y"] = (500.0, 1150.0)
