@@ -282,7 +282,7 @@ class Audio:
             self.generated_music = self._make_ambient_music()
             self.music_channel = pygame.mixer.Channel(0)
             self.music_channel.play(self.generated_music, loops=-1)
-            self.music_source = "AETHERFALL-Waldthema"
+            self.music_source = "Waldthema · 24 s · prozedural"
         except (pygame.error, ValueError) as exc:
             self.error = str(exc)
             legacy = AUDIO / "music" / "sector.mp3"
@@ -1512,6 +1512,10 @@ class Game:
             distance = dist(player_pos, pos)
             fear_radius = {"deer": 235, "fox": 185, "rabbit": 155,
                            "bird": 145, "moth": 120}.get(animal["species"], 170)
+            if self.weather == "storm":
+                fear_radius *= 1.35
+            elif self.weather == "fog":
+                fear_radius *= 0.88
             animal["phase"] += dt * (5.0 if animal["mode"] == "flee" else 2.0)
             animal["timer"] -= dt
             if distance < fear_radius:
@@ -1538,6 +1542,10 @@ class Game:
                     animal["timer"] = random.uniform(1.5, 4.2)
                 speed = {"deer": 48.0, "fox": 58.0, "rabbit": 42.0,
                          "bird": 36.0, "moth": 25.0}.get(animal["species"], 40.0)
+                if self.weather in ("rain", "storm"):
+                    speed *= 0.72
+                if self.world_clock >= 20.0 or self.world_clock < 5.0:
+                    speed *= 1.35 if animal["species"] == "moth" else 0.68 if animal["species"] == "bird" else 0.9
             tx, ty = animal["target"]
             vx, vy = tx - animal["x"], ty - animal["y"]
             length = math.hypot(vx, vy)
