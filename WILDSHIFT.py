@@ -162,7 +162,8 @@ class Inventory:
     def craft(self, recipe):
         if recipe not in RECIPES or recipe in BUILDINGS or not self.can_craft(recipe):
             return False
-        if recipe not in ITEMS or self.weight() + ITEMS[recipe][3] > self.capacity:
+        materials_weight = sum(ITEMS[key][3] * amount for key, amount in RECIPES[recipe]["cost"].items())
+        if recipe not in ITEMS or self.weight() - materials_weight + ITEMS[recipe][3] > self.capacity:
             return False
         for key, amount in RECIPES[recipe]["cost"].items():
             self.remove(key, amount)
@@ -1205,7 +1206,7 @@ class Game:
         best=None
         bd=62
         for obj in self.world.props:
-            if obj.depleted or obj.kind=="site":
+            if obj.depleted or obj.kind in ("site", "old_camp"):
                 continue
             d=distance(p.x,p.y,obj.x,obj.y)
             if d<bd:
@@ -1863,7 +1864,7 @@ class Game:
                 for i in range(5):
                     pygame.draw.ellipse(self.screen,(183+i*4,160+i*3,130+i*2),(x-9+i*3,y-5+(i%2)*3,8,7))
             elif obj.kind=="branch" or obj.kind=="driftwood":
-                pygame.draw.line(self.screen,(77,52,35),(x-12,y+3),(x+12,y-4),5
+                pygame.draw.line(self.screen,(77,52,35),(x-12,y+3),(x+12,y-4),5)
                 pygame.draw.line(self.screen,col,(x-12,y+1),(x+12,y-6),2)
             elif obj.kind=="mushroom":
                 pygame.draw.ellipse(self.screen,(223,208,174),(x-6,y-2,12,11))
