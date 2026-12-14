@@ -1085,6 +1085,14 @@ class Game:
             a.cooldown = max(0,a.cooldown-dt)
             d = distance(a.x,a.y,p.x,p.y)
             tx,ty = a.home_x + math.sin(a.phase*.45)*70, a.home_y + math.cos(a.phase*.38)*55
+            if a.kind=="owl":
+                # Eulen ruhen tagsüber in ihrem Gebiet und werden nachts aktiver.
+                if not self.is_night():
+                    tx,ty=a.home_x,a.home_y
+                else:
+                    tx,ty=a.home_x+math.sin(a.phase*.8)*125,a.home_y+math.cos(a.phase*.7)*95
+            if self.weather=="Sturm" and a.kind in ("deer","rabbit","fox"):
+                tx,ty=a.home_x,a.home_y
             if a.kind in ("deer","rabbit","fox","owl") and d < (180 if a.kind=="deer" else 115):
                 a.mood = "flee"
                 ang = math.atan2(a.y-p.y,a.x-p.x)
@@ -1749,6 +1757,32 @@ class Game:
         if self.settings["show_fps"]:
             self.draw_text(self.screen,f"{self.clock.get_fps():.0f} FPS",(w-20,h-14),"xs",PALETTE["muted"],"bottomright")
 
+    def draw_minimap(self):
+        """Kleine Nebelkarte mit nur bereits entdeckten Feldern."""
+        p=self.player
+        w,h=self.screen.get_size()
+        rect=pygame.Rect(w-150,h-148,130,128)
+        self.draw_panel(rect,(10,22,18,225),(111,145,104,180),9)
+        tx,ty=int(p.x//TILE),int(p.y//TILE)
+        cell=6
+        for dy in range(-8,8):
+            for dx in range(-8,8):
+                x,y=tx+dx,ty+dy
+                if (x,y) not in self.world.discovered or not (0<=x<MAP_W and 0<=y<MAP_H):
+                    continue
+                tile=self.world.tiles[y][x]
+                color={"grass":(75,117,64),"dark":(34,75,53),"dirt":(134,111,76),
+                       "sand":(192,174,128),"moss":(83,105,66),"mud":(110,106,76),
+                       "rock":(132,142,129),"water":(50,108,124)}[tile]
+                pygame.draw.rect(self.screen,color,(rect.x+10+(dx+8)*cell,rect.y+11+(dy+8)*cell,cell,cell))
+        for site in SITES:
+            dx=site["x"]-tx;dy=site["y"]-ty
+            if -8<=dx<8 and -8<=dy<8:
+                color=PALETTE["mint"] if site["id"] in self.world.completed_sites else PALETTE["gold"]
+                pygame.draw.circle(self.screen,color,(rect.x+10+(dx+8)*cell+3,rect.y+11+(dy+8)*cell+3),3)
+        pygame.draw.circle(self.screen,(250,235,191),(rect.x+10+8*cell+3,rect.y+11+8*cell+3),4)
+        self.draw_text(self.screen,"KARTE",(rect.centerx,rect.bottom-5),"xs",PALETTE["cream"],"midbottom")
+
     def clock_label(self):
         total=int(self.time_of_day*24*60)
         hour=(total//60)%24;minute=total%60
@@ -1818,6 +1852,7 @@ class Game:
         self.draw_weather()
         self.draw_lighting()
         self.draw_hud()
+        self.draw_minimap()
         self.draw_prompt()
         if self.tutorial_active:
             self.draw_tutorial()
@@ -2009,6 +2044,8 @@ class Game:
         self.draw_text(self.screen,desc,(x+18,350),"xs",PALETTE["cream"])
         self.draw_text(self.screen,f"Gewicht: {weight:.1f} kg",(x+18,430),"xs",PALETTE["muted"])
         self.draw_text(self.screen,f"Anzahl: {self.player.inventory.items[key]}",(x+18,454),"xs",PALETTE["muted"])
+        if key=="waterskin":
+            self.draw_text(self.screen,f"Füllung: {self.player.waterskin_water}/3",(x+18,478),"xs",PALETTE["blue"])
         self.draw_panel(pygame.Rect(x,530,220,105),(26,42,32,235))
         self.draw_text(self.screen,"AUSRÜSTUNG",(x+18,546),"s",PALETTE["gold"])
         self.draw_text(self.screen,"Beil  ·  "+("bereit" if self.player.inventory.has("stone_axe") else "—"),(x+18,575),"xs")
