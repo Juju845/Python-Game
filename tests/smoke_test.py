@@ -121,6 +121,15 @@ assert game.world_event is None
 assert game.world_events_found == events_before + 1
 assert game.resources["seed"] == seeds_before + 1
 
+# Night carries a separate, rare-feeling forest signal.
+game.world_clock = 22.0
+game.world_event = None
+game.world_event_timer = 0.0
+game.update_world_event(.1)
+assert game.world_event["name"] == "NACHTFLÜSTERN"
+assert game.world_event["time_left"] == 48.0
+game.world_event = None
+
 # Verify the Echosucher reveals hidden memories for a limited time.
 game.scan()
 assert game.scan_t == 6.0
