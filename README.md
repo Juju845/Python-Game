@@ -20,22 +20,21 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 AETHERFALL is no longer a simple checklist of echoes followed by three memory tests. Each region is a small expedition with an NPC contract, clues to uncover, supplies to manage, a cave to explore and a resonance challenge to prepare for. Weather, time and short-lived events change what is happening while you explore.
 
 ### Phase 3 — the living world (4.6)
-- The in-game day lasts six real minutes. The HUD shows the current time and weather.
+- The in-game day lasts six real minutes. The HUD shows the current time and weather; light changes through dawn, daylight, dusk and night.
 - Weather changes dynamically between clear skies, rain, fog and thunderstorms. Rain and storms slow movement; harsh weather also affects stamina recovery and wildlife behavior.
-- Mira, Elian and the Waldhüter follow daily routes, visit local landmarks and return home at night or during storms.
+- Mira, Elian and the Waldhüter follow daily routes, visit local landmarks and return home at night or during storms. Animals now also stop to forage or rest, flee from the explorer, and react to rain, storms and night. Birds move between distant perches faster than ground animals.
 - Three regional contracts now gate the shrines: Mira asks for 2 wood and 3 herbs; Elian asks for 3 stones and 2 light seeds; the Waldhüter asks for 2 echoes and at least one solved cave. Complete the matching contract before attempting that region's resonance trial.
 - The Echosucher consumes 22 focus. Focus regenerates over time, more slowly in bad weather. Q briefly reveals echoes and hidden caches, and can reveal a temporary forest event.
 - Weather-linked forest events appear for a limited time and fade if ignored. Find the signal with Q and reach it before it disappears; collecting it grants a light seed, herb and focus.
 - NPC dialogue now appears one character at a time. Press E/Enter/Space once to reveal the current line, again to advance to the next line, and again to close the conversation.
 
-
 - Explore three connected forest regions: Dämmerhain, Moosruinen and Nebelsee.
 - Use the Echosucher to reveal four hidden memory fragments. The fragments are placed regionally: one in Dämmerhain, two in Moosruinen and one at Nebelsee.
 - Bring each region's echoes to its Resonance Shrine. The shrines no longer require piles of gathered materials.
-- Each shrine starts a rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences grow from three to four to five symbols.
+- Each shrine starts a harder rune-memory challenge: watch the glowing sequence, then repeat it with the arrow keys or by clicking the rune stones. The sequences now grow from four to six to eight symbols.
 - Discover three hand-crafted Dämmerhain landmarks: Mondquell, Wurzelbogen and Flüsterlichtung. Each has its own artwork, short lore reveal and a small seed reward.
 - Enter the Wurzelgrotte in Dämmerhain and the Halle der Echos in Moosruinen. Each cave is a separate explorable room with glowing minerals, four rune stones, a readable wall clue and a sealed reward chest.
-- Solve cave mechanisms by activating the runes in the exact order described by the inscription. A wrong rune resets that cave's sequence; the completed mechanism unlocks its chest.
+- Solve cave mechanisms by activating the runes in the exact order described by the inscription. A wrong rune resets that cave's longer four-symbol sequence; the completed mechanism unlocks its chest.
 - Find deer, foxes, rabbits, birds and moths roaming the three regions. Their idle movement is independent, and they flee when the explorer comes close.
 - Use Q, the Echosucher, to reveal three hidden caches across the regions. Each cache gives one light seed and one herb; cache discoveries are saved.
 - The Atlas and minimap mark cave entrances, discovered cave names and revealed/collected hidden caches. The journal and six-page tutorial explain the exploration loop.
@@ -47,7 +46,7 @@ AETHERFALL is no longer a simple checklist of echoes followed by three memory te
 - The HUD identifies the current region and tracks its discoveries.
 - Speak with Mira, Elian and the Waldhüter for clues.
 - Restore all three shrines to wake the Heart Tree.
-- Wood, stone, herbs and light seeds remain as optional discoveries, not mandatory crafting chores.
+- Wood, stone, herbs and light seeds now support regional contracts rather than an open-ended crafting grind. The player must decide which supplies to gather before each shrine can be restored.
 
 ## Interface and presentation
 
@@ -89,13 +88,13 @@ The **Echosucher** is bound to **Q** (six seconds of reveal, eight-second cooldo
 
 ## Saves
 
-- Game progress: `~/.aetherfall_reforged.json` (version 9)
+- Game progress: `~/.aetherfall_reforged.json` (version 10)
 - Settings: `~/.aetherfall_settings.json`
 
-The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.5 saves store completed trials, echo progress, landmarks, cave discoveries/solutions/rewards and hidden cache discoveries as version 9. New 4.6 saves use version 10 and additionally store NPC contracts, the in-game clock, current weather, focus and collected world events. Existing version 8 saves keep all 4.4 progress; new cave and cache discoveries start fresh.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.5 saves store completed trials, echo progress, landmarks, cave discoveries/solutions/rewards and hidden cache discoveries as version 9. New 4.6 saves use version 10 and additionally store NPC contracts, the in-game clock, current weather, focus and collected world events. Version 9 shrine progress is carried into the matching regional contract flags; earlier compatible saves receive the new systems with their progress initialized safely.
 
 ## Automated checks and status
 
-GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark/cave markers, tutorial, animated NPC dialogue, all three contracts, day/night clock, temporary world-event rewards, Echosucher, echo placement, shrine rune trials, cave entry/exit and rendering, cave rune puzzles/chest rewards, weather-aware wildlife, hidden cache reveal/rewards/save persistence, movement easing, migration and final unlock.
+GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark/cave markers, tutorial, animated NPC dialogue, all three contracts, day/night clock, temporary world-event rewards, Echosucher, echo placement, longer shrine rune trials, cave entry/exit and rendering, longer cave rune puzzles/chest rewards, weather-aware foraging/resting wildlife, hidden cache reveal/rewards/save persistence, movement easing, migration and final unlock.
 
 This is a growing playable foundation, not yet a finished commercial/Steam release. The automated test uses dummy video/audio; it cannot confirm the actual picture, frame rate or sound output. A real playtest on the target Ubuntu PC is still needed.
