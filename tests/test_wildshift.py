@@ -27,6 +27,14 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(inv.has("stone_axe"))
         self.assertFalse(inv.craft("campfire"))
 
+    def test_crafting_accounts_for_materials_freed_by_recipe(self):
+        inv = game.Inventory()
+        inv.capacity = 4.2
+        for key, amount in {"branch": 3, "stone": 2, "fiber": 2}.items():
+            self.assertEqual(inv.add(key, amount), amount)
+        self.assertTrue(inv.craft("stone_axe"))
+        self.assertAlmostEqual(inv.weight(), game.ITEMS["stone_axe"][3])
+
     def test_recipe_catalog_has_no_missing_items(self):
         for result, recipe in game.RECIPES.items():
             self.assertTrue(set(recipe["cost"]).issubset(game.ITEMS), result)
@@ -56,6 +64,13 @@ class WorldTests(unittest.TestCase):
         self.assertTrue({"tree_oak", "branch", "stone", "fiber", "fur",
                          "herb", "reed", "resin", "crystal", "driftwood",
                          "flint"}.issubset(kinds))
+
+    def test_solid_props_are_indexed_for_fast_collision_checks(self):
+        world = game.World(481516)
+        indexed = [prop for group in world.prop_grid.values() for prop in group]
+        self.assertTrue(indexed)
+        self.assertTrue(all(prop.solid for prop in indexed))
+        self.assertEqual({prop.uid for prop in indexed}, {prop.uid for prop in world.props if prop.solid})
 
     def test_map_boundaries_are_blocked(self):
         world = game.World(23)
