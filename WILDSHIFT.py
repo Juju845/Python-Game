@@ -160,7 +160,7 @@ class Inventory:
         return all(self.has(k, n) for k, n in RECIPES[recipe]["cost"].items())
 
     def craft(self, recipe):
-        if recipe not in RECIPES or not self.can_craft(recipe):
+        if recipe not in RECIPES or recipe in BUILDINGS or not self.can_craft(recipe):
             return False
         for key, amount in RECIPES[recipe]["cost"].items():
             self.remove(key, amount)
@@ -1108,42 +1108,40 @@ class Game:
     def update_monsters(self, dt):
         p = self.player
         night = self.is_night()
-        active = night and self.weather in ("Nebel","Sturm","Regen")
-        # Nebelwesen erscheinen selten und nur in den Außenregionen.
-        if active and len(self.monsters)<2 and random.random()<dt*.018:
-            angle = random.random()*math.tau
-            x,y = p.x+math.cos(angle)*random.randint(300,470),p.y+math.sin(angle)*random.randint(300,470)
-            if 0<x<MAP_W*TILE and 0<y<MAP_H*TILE and self.world.tile_at(x,y)!="water":
-                self.monsters.append(Creature("mist_stalker",x,y,x,y))
-                self.toast("Etwas bewegt sich im Nebel ...",3.2)
+        active = night and self.weather in ("Nebel", "Sturm", "Regen")
+        if not active:
+            self.monsters.clear()
+            return
+        # Nebelwesen erscheinen selten und nur in der Dunkelheit.
+        if len(self.monsters) < 2 and random.random() < dt * .018:
+            angle = random.random() * math.tau
+            x = p.x + math.cos(angle) * random.randint(300, 470)
+            y = p.y + math.sin(angle) * random.randint(300, 470)
+            if 0 < x < MAP_W*TILE and 0 < y < MAP_H*TILE and self.world.tile_at(x, y) != "water":
+                self.monsters.append(Creature("mist_stalker", x, y, x, y))
+                self.toast("Etwas bewegt sich im Nebel ...", 3.2)
                 self.audio.play("warn")
         for m in list(self.monsters):
-            d = distance(m.x,m.y,p.x,p.y)
+            d = distance(m.x, m.y, p.x, p.y)
             safe = p.lantern_on and d < 255
             for b in self.world.buildings:
-                if b.kind in ("campfire","ward_lamp") and b.fuel>0 and distance(m.x,m.y,b.x,b.y)<190:
+                if b.kind in ("campfire", "ward_lamp") and b.fuel > 0 and distance(m.x, m.y, b.x, b.y) < 190:
                     safe = True
             if safe:
-                ang=math.atan2(m.y-p.y,m.x-p.x)
-                m.vx,m.vy=math.cos(ang)*125,math.sin(ang)*125
-                if d>500:
+                ang = math.atan2(m.y-p.y, m.x-p.x)
+                m.vx, m.vy = math.cos(ang)*125, math.sin(ang)*125
+                if d > 500:
                     self.monsters.remove(m)
                     continue
             else:
-                ang=math.atan2(p.y-m.y,p.x-m.x)
-                m.vx,m.vy=math.cos(ang)*68,math.sin(ang)*68
-                if d<27 and m.cooldown<=0:
-                    self.damage_player(10,m.x,m.y)
-                    m.cooldown=2.3
-            m.x+=m.vx*dt
-            m.y+=m.vy*dt
-            m.cooldown=max(0,m.cooldown-dt)
-        if not active and self.monsters:
-            for m in list(self.monsters):
-                m.mood="fade"
-                m.cooldown+=dt
-                if m.cooldown>4:
-                    self.monsters.remove(m)
+                ang = math.atan2(p.y-m.y, p.x-m.x)
+                m.vx, m.vy = math.cos(ang)*68, math.sin(ang)*68
+                if d < 27 and m.cooldown <= 0:
+                    self.damage_player(10, m.x, m.y)
+                    m.cooldown = 2.3
+            m.x += m.vx * dt
+            m.y += m.vy * dt
+            m.cooldown = max(0, m.cooldown-dt)
 
     def damage_player(self, amount, source_x, source_y):
         p=self.player
@@ -1303,7 +1301,8 @@ class Game:
             self.toast("Alle vier Lebensorte sind zurück. Kehre zum Wurzelherz zurück.",5)
 
     def craft_selected(self):
-        recipe=list(RECIPES)[self.recipe_index%len(RECIPES)]
+        craftable=[key for key in RECIPES if key not in BUILDINGS]
+        recipe=craftable[self.recipe_index%len(craftable)]
         if not self.player.inventory.craft(recipe):
             self.toast("Materialien fehlen oder dein Rucksack ist voll.")
             return
@@ -1462,7 +1461,7 @@ class Game:
         elif pygame.Rect(300,650,220,48).collidepoint(pos):
             self.mode="play"
         else:
-            for i,key in enumerate(RECIPES):
+            for i,key in enumerate(k for k in RECIPES if k not in BUILDINGS):
                 r=pygame.Rect(335,190+i*54,660,46)
                 if r.collidepoint(pos):
                     self.recipe_index=i
@@ -1907,7 +1906,7 @@ class Game:
         w,h=self.screen.get_size()
         self.draw_panel(pygame.Rect(230,85,w-460,h-170),(12,24,19,249))
         self.draw_text(self.screen,"WERKSTATT",(270,115),"l",PALETTE["gold"])
-        keys=list(RECIPES)
+        keys=[key for key in RECIPES if key not in BUILDINGS]
         for i,key in enumerate(keys):
             y=185+i*51
             r=pygame.Rect(265,y,690,44)
