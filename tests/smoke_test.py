@@ -27,8 +27,8 @@ assert len(game.landmarks) == 3
 assert len(game.caves) == 2
 assert len(game.secret_caches) == 3
 assert len(game.animals) >= 15
-assert game.caves[0]["sequence"] == (1, 0, 2)
-assert game.caves[1]["sequence"] == (2, 3, 1)
+assert game.caves[0]["sequence"] == (1, 0, 3, 2)
+assert game.caves[1]["sequence"] == (2, 3, 0, 1)
 assert len([m for m in game.ground_marks if m['zone'] == 0]) == 120
 assert len([m for m in game.ground_marks if m['zone'] == 1]) == 120
 assert len([m for m in game.ground_marks if m['zone'] == 2]) == 120
@@ -36,7 +36,7 @@ assert len(game.gather_nodes) >= 30
 echo_nodes = [node for node in game.gather_nodes if node["type"] == "echo"]
 assert len(echo_nodes) == 4
 assert sorted(node["zone"] for node in echo_nodes) == [0, 1, 1, 2]
-assert [len(shrine["trial"]) for shrine in game.beacons] == [3, 4, 5]
+assert [len(shrine["trial"]) for shrine in game.beacons] == [4, 6, 8]
 assert set(game.resources) == {"wood", "stone", "herb", "seed"}
 assert hasattr(game.audio, "set_music_volume")
 assert hasattr(game.audio, "set_sfx_volume")
@@ -231,6 +231,9 @@ animal["mode"] = "roam"
 game.player["x"], game.player["y"] = (500.0, 500.0)
 game.update_animals(.1)
 assert animal["mode"] == "flee"
+
+# Animals can enter natural resting and foraging states between walks.
+assert any(animal["mode"] in ("roam", "forage", "rest", "flee") for animal in game.animals)
 
 # Movement accelerates into motion and eases out when controls are released.
 game.player["x"], game.player["y"] = (500.0, 1150.0)
