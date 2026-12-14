@@ -8,8 +8,10 @@ WILDSHIFT ist der vollständige Neustart des Spiels: eine eigenständige Welt, e
 
 Ubuntu / Linux mit Python 3.10+:
 
-    python3 -m pip install --user -r requirements.txt
-    python3 WILDSHIFT.py
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
+    python WILDSHIFT.py
 
 In Thonny: `WILDSHIFT.py` öffnen und mit F5 starten. Benötigt wird nur `pygame-ce`.
 
