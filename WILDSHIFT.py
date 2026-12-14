@@ -1759,7 +1759,7 @@ class Game:
         prompt=None
         for site in SITES:
             if distance(p.x,p.y,site["x"]*TILE+16,site["y"]*TILE+16)<94:
-                prompt="E  ·  "+site["name"]+" untersuchen
+                prompt="E  ·  "+site["name"]+" untersuchen"
         if not prompt and distance(p.x,p.y,74*TILE+16,55*TILE+16)<94:
             prompt="E  ·  Wurzelherz untersuchen" if len(self.world.completed_sites)==len(SITES) else "E  ·  Altes Lager untersuchen"
         if obj and not prompt:
