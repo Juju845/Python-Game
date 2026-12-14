@@ -2775,10 +2775,10 @@ class Game:
         w, h = self.screen.get_size()
         scale = self.ui_scale
         shade = rgba_surface((w, h))
-        shade.fill((2, 7, 5, 142))
+        shade.fill((2, 7, 5, 154))
         self.screen.blit(shade, (0, 0))
         panel_w = min(int(1160 * scale), w - 56)
-        panel_h = min(int(238 * scale), h - 48)
+        panel_h = min(int(260 * scale), h - 48)
         x = (w - panel_w) // 2
         y = h - panel_h - int(28 * scale)
         self.panel((x, y, panel_w, panel_h), 246, (167, 190, 132))
@@ -2790,31 +2790,41 @@ class Game:
         elif coat[0] > 120:
             sprite_name = "warden"
         portrait = pygame.transform.smoothscale(self.person_sprites[sprite_name][0], (112, 150))
-        self.screen.blit(portrait, (x + int(32 * scale), y + int(42 * scale)))
+        self.screen.blit(portrait, (x + int(32 * scale), y + int(48 * scale)))
         self.text(self.screen, npc.get("name", "WALDGEIST"),
                   (x + int(176 * scale), y + int(28 * scale)),
                   23, (220, 226, 183), bold=True)
 
+        current = self.dialogue_lines[self.dialogue_index] if self.dialogue_lines else ""
+        visible = current[:int(self.dialogue_chars)]
+        if int(self.dialogue_chars) < len(current):
+            visible += "▌"
         body_font = self.font(21, False)
-        words = str(npc.get("line", "")).split()
+        words = visible.split()
         lines = []
-        current = ""
+        current_line = ""
         max_width = panel_w - int(224 * scale)
         for word in words:
-            candidate = (current + " " + word).strip()
-            if current and body_font.size(candidate)[0] > max_width:
-                lines.append(current)
-                current = word
+            candidate = (current_line + " " + word).strip()
+            if current_line and body_font.size(candidate)[0] > max_width:
+                lines.append(current_line)
+                current_line = word
             else:
-                current = candidate
-        if current:
-            lines.append(current)
-        line_y = y + int(78 * scale)
+                current_line = candidate
+        if current_line:
+            lines.append(current_line)
+        line_y = y + int(82 * scale)
         for line in lines[:3]:
             self.screen.blit(body_font.render(line, True, (239, 238, 215)),
                              (x + int(176 * scale), line_y))
             line_y += body_font.get_linesize() + int(5 * scale)
-        self.text(self.screen, "E / ENTER / LEERTASTE  ·  WEITER",
+
+        if self.dialogue_lines:
+            progress = f"{self.dialogue_index + 1}/{len(self.dialogue_lines)}"
+            self.text(self.screen, progress, (x + int(176 * scale), y + panel_h - int(54 * scale)),
+                      10, (165, 187, 144), "midleft")
+        prompt = "E / ENTER / LEERTASTE  ·  TEXT ZEIGEN" if int(self.dialogue_chars) < len(current) else "E / ENTER / LEERTASTE  ·  WEITER"
+        self.text(self.screen, prompt,
                   (x + panel_w - int(26 * scale), y + panel_h - int(22 * scale)),
                   13, (183, 199, 151), "bottomright", True)
 
@@ -2928,6 +2938,51 @@ class Game:
             hx, hy = self.world_point((3100, 1150))
             if -150 < hx < w + 150 and -170 < hy < h + 170:
                 self.glow((hx, hy - 70), "gold", 1.15)
+    def draw_world_event(self, event):
+        x, y = self.world_point(event["pos"])
+        pulse = 0.5 + 0.5 * math.sin(self.elapsed * 4.0 + event.get("pulse", 0.0))
+        radius = int(20 + pulse * 8)
+        self.glow((x, y), "gold", 0.58 + pulse * 0.28)
+        pygame.draw.circle(self.screen, (218, 213, 147), (x, y), radius, 2)
+        pygame.draw.circle(self.screen, (247, 237, 191), (x, y), max(3, radius // 4))
+        for index in range(3):
+            orbit = self.elapsed * (0.8 + index * 0.14) + index * math.tau / 3
+            px = x + int(math.cos(orbit) * (radius + 12))
+            py = y + int(math.sin(orbit) * (radius + 12))
+            pygame.draw.circle(self.screen, (179, 207, 142), (px, py), 3)
+        self.text(self.screen, event["name"], (x, y - 34), 10,
+                  (245, 236, 190), "midbottom", True)
+
+    def draw_atmosphere(self):
+        w, h = self.screen.get_size()
+        daylight = max(0.0, math.sin((self.world_clock - 6.0) / 24.0 * math.tau))
+        darkness = int((1.0 - daylight) * 118)
+        if darkness > 4:
+            shade = rgba_surface((w, h))
+            shade.fill((5, 10, 20, darkness))
+            self.screen.blit(shade, (0, 0))
+        if self.weather in ("rain", "storm"):
+            rain = rgba_surface((w, h))
+            strength = 112 if self.weather == "rain" else 178
+            for index in range(strength):
+                x = int((index * 83 + self.elapsed * (260 + index % 4 * 24)) % (w + 80)) - 40
+                y = int((index * 47 + self.elapsed * (440 + index % 3 * 30)) % (h + 60)) - 30
+                pygame.draw.line(rain, (174, 193, 205, 85 if self.weather == "rain" else 116),
+                                 (x, y), (x - 5, y + 15), 1)
+            self.screen.blit(rain, (0, 0))
+        elif self.weather == "fog":
+            fog = rgba_surface((w, h))
+            for index in range(7):
+                x = int((index * 211 + self.elapsed * (18 if index % 2 else -12)) % (w + 420)) - 210
+                y = int(h * (0.18 + (index % 4) * 0.2) + math.sin(self.elapsed * .25 + index) * 18)
+                pygame.draw.ellipse(fog, (192, 207, 189, 24),
+                                    (x - 160, y - 24, 430, 88))
+            self.screen.blit(fog, (0, 0))
+        if self.lightning > 0:
+            flash = rgba_surface((w, h))
+            flash.fill((221, 231, 236, int(115 * self.lightning)))
+            self.screen.blit(flash, (0, 0))
+
     def draw_world(self):
         self.draw_ground()
         cx, cy = self.camera
@@ -2971,6 +3026,10 @@ class Game:
         for animal in self.animals:
             if -55 < animal["x"] - cx < w + 55 and -55 < animal["y"] - cy < h + 55:
                 queue.append((animal["y"] + 17, "animal", animal))
+        if self.world_event and self.scan_t > 0:
+            ex, ey = self.world_event["pos"]
+            if -70 < ex - cx < w + 70 and -70 < ey - cy < h + 70:
+                queue.append((ey + 12, "event", self.world_event))
         if -180 < 3100 - cx < w + 180 and -210 < 1150 - cy < h + 210:
             queue.append((1230, "heart", None))
         queue.append((self.player["y"] + 32, "player", None))
@@ -2992,6 +3051,8 @@ class Game:
                 self.draw_secret_cache(obj)
             elif kind == "animal":
                 self.draw_animal(obj)
+            elif kind == "event":
+                self.draw_world_event(obj)
             elif kind == "heart":
                 self.draw_portal()
             else:
@@ -3002,6 +3063,7 @@ class Game:
             particle.draw(self.screen, self.camera)
         self.draw_fireflies()
         self.draw_canopy_light()
+        self.draw_atmosphere()
         self.draw_lighting()
         self.draw_echo_reveals()
 
@@ -3119,7 +3181,7 @@ class Game:
         card_w = int(300 * scale)
         self.panel((int(18 * scale), int(18 * scale), card_w, int(88 * scale)),
                    218, (143, 157, 104))
-        self.text(self.screen, "DEINE EXPEDITION", (int(34 * scale), int(30 * scale)),
+        self.text(self.screen, "DIE LEBENDE EXPEDITION", (int(34 * scale), int(30 * scale)),
                   9, (206, 211, 166), bold=True)
         current_zone = 0 if self.player["x"] < 1080 else 1 if self.player["x"] < 2140 else 2
         zone_label = ZONES[current_zone]["name"]
@@ -3131,6 +3193,9 @@ class Game:
                     if zone_total else zone_label)
         self.text(self.screen, subtitle,
                   (int(34 * scale), int(49 * scale)), 12, (243, 238, 208), bold=True)
+        weather_name = {"clear": "KLAR", "rain": "REGEN", "fog": "NEBEL", "storm": "GEWITTER"}.get(self.weather, "KLAR")
+        self.text(self.screen, f"{self.clock_label()}  ·  {weather_name}",
+                  (int(34 * scale), int(66 * scale)), 9, (195, 207, 167), bold=True)
         track = pygame.Rect(int(34 * scale), int(78 * scale), int(236 * scale), int(7 * scale))
         pygame.draw.rect(self.screen, (35, 51, 35), track, border_radius=4)
         fill = track.copy()
@@ -3143,7 +3208,7 @@ class Game:
 
         stamina_w = int(205 * scale)
         sx = w - stamina_w - int(20 * scale)
-        self.panel((sx, int(18 * scale), stamina_w, int(62 * scale)),
+        self.panel((sx, int(18 * scale), stamina_w, int(94 * scale)),
                    218, (143, 157, 104))
         self.text(self.screen, "AUSDAUER", (sx + int(14 * scale), int(29 * scale)),
                   9, (208, 211, 170), bold=True)
@@ -3153,6 +3218,14 @@ class Game:
         fill = bar.copy()
         fill.width = int(bar.width * self.player["stamina"] / 100)
         pygame.draw.rect(self.screen, (169, 187, 120), fill, border_radius=5)
+        self.text(self.screen, "FOKUS", (sx + int(14 * scale), int(68 * scale)),
+                  8, (198, 208, 169), bold=True)
+        focus_bar = pygame.Rect(sx + int(14 * scale), int(82 * scale),
+                                stamina_w - int(28 * scale), int(7 * scale))
+        pygame.draw.rect(self.screen, (35, 49, 34), focus_bar, border_radius=4)
+        focus_fill = focus_bar.copy()
+        focus_fill.width = int(focus_bar.width * self.focus / 100.0)
+        pygame.draw.rect(self.screen, (135, 174, 189), focus_fill, border_radius=4)
 
         pouch_w = int(400 * scale)
         pouch_h = int(58 * scale)
@@ -3201,6 +3274,15 @@ class Game:
             self.text(self.screen, self.banner, (w // 2, int(139 * scale)),
                       10, (243, 238, 207), "center")
 
+        active_quest = next((key for key, value in self.quest_state.items() if value == 1), None)
+        if active_quest:
+            quest_names = {"mira": "MIRA: 2 HOLZ / 3 KRAUT", "elian": "ELIAN: 3 STEIN / 2 SAMEN",
+                           "warden": f"WALDHÜTER: {len(self.echoes)}/2 ECHOS · {len(self.solved_caves)}/1 HÖHLE"}
+            self.text(self.screen, "AUFTRAG  ·  " + quest_names[active_quest],
+                      (int(24 * scale), int(116 * scale)), 8, (236, 224, 172), bold=True)
+        if self.world_event:
+            self.text(self.screen, f"WALDZEICHEN  ·  {int(self.world_event['time_left'])}s",
+                      (w - int(24 * scale), int(118 * scale)), 9, (222, 214, 164), "topright", True)
         self.draw_minimap()
         if self.show_fps:
             self.text(self.screen, str(int(self.clock.get_fps())) + " FPS",
@@ -3242,7 +3324,7 @@ class Game:
         self.screen.blit(shade, (0, 0))
         self.text(self.screen, "ATLAS DES AETHERWALDES", (w // 2, 28),
                   30, (236, 235, 205), "midtop", True)
-        self.text(self.screen, "Drei Regionen · verbundene Pfade · deine Resonanzziele",
+        self.text(self.screen, "Drei Regionen · wechselndes Wetter · deine Aufträge und Resonanzziele",
                   (w // 2, 69), 13, (177, 195, 154), "midtop")
 
         margin = max(20, int(w * .022))
@@ -3780,9 +3862,9 @@ class Game:
             self.menu()
             self.draw_lines("STEUERUNG", [
                 "WASD / PFEILTASTEN  ·  BEWEGEN",
-                "SHIFT  ·  SPRINTEN",
-                "Q  ·  ECHOSUCHER (kurzzeitig)",
-                "E  ·  SAMMELN, SPRECHEN, HÖHLEN UND RUNEN",
+                "SHIFT  ·  SPRINTEN (kostet Ausdauer)",
+                "Q  ·  ECHOSUCHER (kostet Fokus, zeigt Echos und Waldzeichen)",
+                "E  ·  SAMMELN, SPRECHEN, AUFTRÄGE UND HÖHLEN",
                 "Q  ·  ECHOSUCHER FINDET VERBORGENE TRUHEN",
                 "TAB  ·  INVENTAR",
                 "M  ·  WALDKARTE",
@@ -3878,6 +3960,21 @@ class Game:
         self.trial_input = []
         self.read = set()
         self.resources = {"wood": 0, "stone": 0, "herb": 0, "seed": 0}
+        self.quest_state = {"mira": 0, "elian": 0, "warden": 0}
+        self.quest_marks = set()
+        self.dialogue_lines = []
+        self.dialogue_index = 0
+        self.dialogue_chars = 0.0
+        self.world_clock = 8.0
+        self.weather = "clear"
+        self.weather_timer = 72.0
+        self.lightning = 0.0
+        self.focus = 100.0
+        self.world_event = None
+        self.world_event_timer = 62.0
+        self.world_events_found = 0
+        for npc in self.npcs:
+            npc["pos"] = npc.get("home_pos", npc["pos"])
         self.play_time = 0.0
         self.distance = 0.0
         self.autosave_timer = 0.0
@@ -3888,7 +3985,7 @@ class Game:
         self.state = "loading"
         self.keys.clear()
         self.center_camera()
-        self.notice("Der Aetherwald wartet auf dich.", 4.0)
+        self.notice("Drei Regionen. Drei Aufträge. Ein Wald, der sich ständig verändert.", 4.0)
         self.save(quiet=True)
     def click_menu(self, position):
         for key, rect in self.menu_button_rects.items():
@@ -4058,9 +4155,7 @@ class Game:
                     self.keys.clear()
             elif self.state == "dialogue":
                 if event.key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
-                    self.dialogue = None
-                    self.state = "playing"
-                    self.keys.clear()
+                    self.advance_dialogue()
             elif self.state == "trial":
                 rune_keys = {
                     pygame.K_UP: 0, pygame.K_RIGHT: 1,
