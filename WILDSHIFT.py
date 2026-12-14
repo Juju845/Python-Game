@@ -162,6 +162,8 @@ class Inventory:
     def craft(self, recipe):
         if recipe not in RECIPES or recipe in BUILDINGS or not self.can_craft(recipe):
             return False
+        if recipe not in ITEMS or self.weight() + ITEMS[recipe][3] > self.capacity:
+            return False
         for key, amount in RECIPES[recipe]["cost"].items():
             self.remove(key, amount)
         self.add(recipe, 1)
@@ -322,14 +324,14 @@ class World:
                     kind = "reed" if roll < .31 else ("tree_willow" if roll < .47 else
                            ("mushroom" if roll < .68 else ("herb" if roll < .86 else "resin")))
                 elif region == "Graukamm":
-                    kind = "rock" if roll < .43 else ("crystal" if roll < .52 else
-                           ("tree_pine" if roll < .72 else ("branch" if roll < .84 else "flint")))
+                    kind = "stone" if roll < .09 else ("fiber" if roll < .15 else ("rock" if roll < .48 else ("crystal" if roll < .57 else
+                           ("tree_pine" if roll < .77 else ("branch" if roll < .88 else "flint")))))
                 elif region == "Dämmerstrand":
-                    kind = "driftwood" if roll < .35 else ("rock" if roll < .6 else
-                           ("reed" if roll < .76 else ("herb" if roll < .9 else "flint")))
+                    kind = "stone" if roll < .08 else ("fiber" if roll < .15 else ("driftwood" if roll < .42 else ("rock" if roll < .65 else
+                           ("reed" if roll < .8 else ("herb" if roll < .92 else "flint")))))
                 else:
-                    kind = "tree_oak" if roll < .25 else ("berry" if roll < .43 else
-                           ("herb" if roll < .63 else ("branch" if roll < .8 else "rock")))
+                    kind = "stone" if roll < .08 else ("fiber" if roll < .16 else ("tree_oak" if roll < .31 else ("berry" if roll < .48 else
+                           ("herb" if roll < .68 else ("branch" if roll < .84 else "rock")))))
                 if not kind:
                     continue
                 # Kein dichter Bewuchs direkt an Wegen, Orten oder am Startlager.
@@ -341,7 +343,7 @@ class World:
                 radius = 23 if kind.startswith("tree_") else (17 if kind == "rock" else 0)
                 amount = {"tree_oak": 1, "tree_pine": 1, "tree_willow": 1, "rock": 2,
                           "berry": 3, "herb": 2, "mushroom": 2, "reed": 3,
-                          "branch": 2, "resin": 2, "crystal": 1, "driftwood": 2, "flint": 1}.get(kind, 1)
+                          "branch": 2, "fiber": 3, "stone": 1, "resin": 2, "crystal": 1, "driftwood": 2, "flint": 1}.get(kind, 1)
                 uid = f"{x}:{y}:{kind}"
                 self.props.append(WorldProp(uid, kind, x * TILE + 16, y * TILE + 16, amount, radius, solid))
         # Een paar klare landmarks voor herkenning und Orientierung.
@@ -803,6 +805,7 @@ class Game:
         self.tutorial_step = 0
         self.tutorial_flags = set()
         self.journal_tab = "Auftrag"
+        self.settings_return_mode = "menu"
         self.last_save_text = ""
 
     def load_settings(self):
@@ -1201,6 +1204,17 @@ class Game:
 
     def interact(self):
         p=self.player
+        # Fische lassen sich an ruhigen Ufern mit etwas Geduld von Hand fangen.
+        tx,ty=int(p.x//TILE),int(p.y//TILE)
+        for yy in range(max(0,ty-2),min(MAP_H,ty+3)):
+            for xx in range(max(0,tx-2),min(MAP_W,tx+3)):
+                if self.world.tiles[yy][xx]=="water" and distance(p.x,p.y,xx*TILE+16,yy*TILE+16)<58:
+                    got=p.inventory.add("fish",1)
+                    if got:
+                        self.reward_text(p.x,p.y-12,"+1 Bachforelle")
+                    else:
+                        self.toast("Dein Rucksack ist zu schwer.")
+                    return
         # Regionale Wiederherstellungsorte haben Vorrang vor kleinen Sammelobjekten.
         for site in SITES:
             sx,sy=site["x"]*TILE+16,site["y"]*TILE+16
@@ -1257,7 +1271,7 @@ class Game:
             self.reward_text(obj.x,obj.y,"+"+str(got)+" Stein")
         else:
             map_items={"berry":"berries","herb":"herb","mushroom":"mushroom","reed":"reed",
-                       "branch":"branch","resin":"resin","crystal":"crystal","driftwood":"driftwood","flint":"flint"}
+                       "branch":"branch","fiber":"fiber","stone":"stone","resin":"resin","crystal":"crystal","driftwood":"driftwood","flint":"flint"}
             key=map_items.get(obj.kind)
             if not key:
                 return
@@ -1269,6 +1283,8 @@ class Game:
             obj.depleted=True
             self.world.depleted.add(obj.uid)
             if got:
+                if key=="resin" and p.inventory.has("lantern"):
+                    p.lantern_fuel=min(100,p.lantern_fuel+got*18)
                 self.reward_text(obj.x,obj.y,f"+{got} {ITEMS[key][0]}")
                 self.audio.play("pickup")
                 self.mark_tutorial("gather")
@@ -1389,7 +1405,7 @@ class Game:
             return
         if self.mode=="settings":
             if event.type==pygame.KEYDOWN:
-                if event.key==pygame.K_ESCAPE: self.mode="menu"
+                if event.key==pygame.K_ESCAPE: self.mode=self.settings_return_mode
                 elif event.key in (pygame.K_UP,pygame.K_w): self.settings_selection=(self.settings_selection-1)%8
                 elif event.key in (pygame.K_DOWN,pygame.K_s): self.settings_selection=(self.settings_selection+1)%8
                 elif event.key in (pygame.K_LEFT,pygame.K_RIGHT,pygame.K_RETURN,pygame.K_SPACE): self.change_setting(self.settings_selection,event.key)
@@ -1399,7 +1415,10 @@ class Game:
             return
         if self.mode in ("inventory","craft","build","journal","map","pause","credits"):
             if event.type==pygame.KEYDOWN:
-                if event.key in (pygame.K_ESCAPE,pygame.K_TAB): self.mode="play"
+                if event.key in (pygame.K_ESCAPE,pygame.K_TAB):
+                    if self.mode=="credits": self.mode="menu"
+                    elif self.mode=="pause": self.mode="play"
+                    else: self.mode="play"
                 elif event.key in (pygame.K_LEFT,pygame.K_a):
                     if self.mode=="craft": self.recipe_index=(self.recipe_index-1)%len(RECIPES)
                 elif event.key in (pygame.K_RIGHT,pygame.K_d):
@@ -1476,7 +1495,7 @@ class Game:
                 return
 
     def click_pause(self,pos):
-        actions=[("Weiter",self.resume),("Spiel speichern",self.save_game),("Einstellungen",lambda:setattr(self,"mode","settings")),
+        actions=[("Weiter",self.resume),("Spiel speichern",self.save_game),("Einstellungen",lambda:self.open_settings("pause")),
                  ("Hauptmenü",lambda:setattr(self,"mode","menu"))]
         for i,(label,action) in enumerate(actions):
             if pygame.Rect(530,300+i*68,380,54).collidepoint(pos):
@@ -1486,12 +1505,16 @@ class Game:
     def resume(self):
         self.mode="play"
 
+    def open_settings(self, return_mode):
+        self.settings_return_mode=return_mode
+        self.mode="settings"
+
     def menu_action(self,index):
         if index==0: self.new_game(False)
         elif index==1:
             if not self.load_game(): self.new_game(False)
         elif index==2: self.new_game(True)
-        elif index==3: self.mode="settings"
+        elif index==3: self.settings_return_mode="menu";self.mode="settings"
         elif index==4: self.mode="credits"
         elif index==5: self.running=False
 
@@ -1742,7 +1765,7 @@ class Game:
             pygame.draw.line(self.screen,(132,85,43),(x-10,y+7),(x+12,y-7),4)
         else:
             colors={"berry":(111,153,75),"herb":(110,157,83),"mushroom":(178,132,97),
-                    "reed":(135,154,87),"branch":(144,99,62),"resin":(180,132,67),
+                    "reed":(135,154,87),"branch":(144,99,62),"fiber":(173,174,111),"stone":(139,145,137),"resin":(180,132,67),
                     "crystal":(105,185,173),"driftwood":(158,122,81),"flint":(158,159,147)}
             col=colors.get(obj.kind,(150,150,130))
             pygame.draw.ellipse(self.screen,(0,0,0,55),(x-12,y+5,24,7))
