@@ -410,11 +410,11 @@ class Game:
                        "vx": 0.0, "vy": 0.0}
         self.beacons = [
             {"id": 0, "name": "Wurzelquelle", "pos": (620, 540), "zone": 0,
-             "echo_need": 1, "trial": [0, 2, 1]},
+             "echo_need": 1, "trial": [0, 2, 1, 3]},
             {"id": 1, "name": "Mondhain-Schrein", "pos": (1560, 1540), "zone": 1,
-             "echo_need": 2, "trial": [2, 0, 3, 1]},
+             "echo_need": 2, "trial": [2, 0, 3, 1, 2, 0]},
             {"id": 2, "name": "Sonnenhain-Altar", "pos": (2580, 650), "zone": 2,
-             "echo_need": 1, "trial": [3, 1, 0, 2, 1]},
+             "echo_need": 1, "trial": [3, 1, 0, 2, 1, 3, 0, 2]},
         ]
         self.memories = []
         self.dialogue = None
@@ -458,12 +458,12 @@ class Game:
         ]
         self.caves = [
             {"id": 0, "name": "WURZELGROTTE", "pos": (835, 1865), "zone": 0,
-             "clue": "WANDINSCHRIFT: Erst die WURZEL, dann der MOND, zuletzt die WELLE.",
-             "sequence": (1, 0, 2),
+             "clue": "WANDINSCHRIFT: WURZEL, MOND, STERN, dann die WELLE. Kein Zeichen darf fehlen.",
+             "sequence": (1, 0, 3, 2),
              "lore": "Tief unter Dämmerhain hält ein alter Wurzelknoten das Licht zusammen."},
             {"id": 1, "name": "HALLE DER ECHOS", "pos": (1905, 430), "zone": 1,
-             "clue": "WANDINSCHRIFT: Folge zuerst der WELLE, dann dem STERN, zuletzt der WURZEL.",
-             "sequence": (2, 3, 1),
+             "clue": "WANDINSCHRIFT: WELLE, STERN, MOND, WURZEL – dann beginnt der Kreis von vorn.",
+             "sequence": (2, 3, 0, 1),
              "lore": "Die Moosruinen bewahren die Erinnerung an den ersten Hüter."}
         ]
         self.secret_caches = [
@@ -1510,14 +1510,16 @@ class Game:
         for animal in self.animals:
             pos = (animal["x"], animal["y"])
             distance = dist(player_pos, pos)
+            species = animal["species"]
             fear_radius = {"deer": 235, "fox": 185, "rabbit": 155,
-                           "bird": 145, "moth": 120}.get(animal["species"], 170)
+                           "bird": 145, "moth": 120}.get(species, 170)
             if self.weather == "storm":
                 fear_radius *= 1.35
             elif self.weather == "fog":
                 fear_radius *= 0.88
             animal["phase"] += dt * (5.0 if animal["mode"] == "flee" else 2.0)
             animal["timer"] -= dt
+
             if distance < fear_radius:
                 if animal["mode"] != "flee" or animal["timer"] <= 0:
                     angle = math.atan2(animal["y"] - self.player["y"],
@@ -1529,27 +1531,56 @@ class Game:
                     )
                     animal["timer"] = .65
                 animal["mode"] = "flee"
-                speed = 175.0 if animal["species"] in ("deer", "fox") else 145.0
+                speed = 175.0 if species in ("deer", "fox") else 145.0
             else:
                 if animal["mode"] == "flee":
                     animal["mode"] = "roam"
                     animal["timer"] = 0.0
-                if animal["timer"] <= 0 or dist(pos, animal["target"]) < 18:
-                    animal["target"] = (
-                        random.uniform(animal["home_left"], animal["home_right"]),
-                        random.uniform(65, WORLD[1] - 65)
-                    )
-                    animal["timer"] = random.uniform(1.5, 4.2)
-                speed = {"deer": 48.0, "fox": 58.0, "rabbit": 42.0,
-                         "bird": 36.0, "moth": 25.0}.get(animal["species"], 40.0)
-                if self.weather in ("rain", "storm"):
-                    speed *= 0.72
-                if self.world_clock >= 20.0 or self.world_clock < 5.0:
-                    speed *= 1.35 if animal["species"] == "moth" else 0.68 if animal["species"] == "bird" else 0.9
+
+                # Wildlife does more than wander: creatures forage and rest between walks.
+                if animal["mode"] in ("rest", "forage"):
+                    if animal["timer"] <= 0:
+                        animal["mode"] = "roam"
+                        animal["timer"] = 0.0
+                    else:
+                        speed = 0.0
+                if animal["mode"] == "roam":
+                    arrived = dist(pos, animal["target"]) < 18
+                    if animal["timer"] <= 0 or arrived:
+                        roll = random.random()
+                        night = self.world_clock >= 20.0 or self.world_clock < 5.0
+                        forage_chance = 0.16 if night else 0.29
+                        rest_chance = 0.28 if self.weather == "storm" else 0.15
+                        if roll < forage_chance:
+                            animal["mode"] = "forage"
+                            animal["timer"] = random.uniform(2.0, 4.5)
+                            animal["target"] = pos
+                        elif roll < forage_chance + rest_chance:
+                            animal["mode"] = "rest"
+                            animal["timer"] = random.uniform(1.8, 4.0)
+                            animal["target"] = pos
+                        else:
+                            animal["target"] = (
+                                random.uniform(animal["home_left"], animal["home_right"]),
+                                random.uniform(65, WORLD[1] - 65)
+                            )
+                            animal["timer"] = random.uniform(1.5, 4.2)
+                if animal["mode"] == "forage":
+                    speed = 0.0
+                elif animal["mode"] == "rest":
+                    speed = 0.0
+                else:
+                    speed = {"deer": 48.0, "fox": 58.0, "rabbit": 42.0,
+                             "bird": 72.0, "moth": 25.0}.get(species, 40.0)
+                    if self.weather in ("rain", "storm"):
+                        speed *= 0.72
+                    if self.world_clock >= 20.0 or self.world_clock < 5.0:
+                        speed *= 1.35 if species == "moth" else 0.68 if species == "bird" else 0.9
+
             tx, ty = animal["target"]
             vx, vy = tx - animal["x"], ty - animal["y"]
             length = math.hypot(vx, vy)
-            if length > 2:
+            if length > 2 and speed > 0:
                 animal["angle"] = math.atan2(vy, vx)
                 step = min(length, speed * dt)
                 animal["x"] += vx / length * step
@@ -2445,7 +2476,7 @@ class Game:
             "bird": ((93, 126, 111), (49, 75, 67), (188, 197, 149)),
             "moth": ((139, 139, 104), (77, 91, 72), (218, 210, 156))
         }.get(species, ((140, 130, 100), (70, 65, 50), (205, 190, 150)))
-        bob = int(math.sin(animal["phase"]) * (2 if animal["mode"] == "roam" else 3))
+        bob = 0 if animal["mode"] in ("rest", "forage") else int(math.sin(animal["phase"]) * (2 if animal["mode"] == "roam" else 3))
         if species in ("bird", "moth"):
             spread = 8 + int(abs(math.sin(animal["phase"] * 2)) * 5)
             pygame.draw.ellipse(self.screen, shade, (x - 10, y - 4 + bob, 20, 10))
