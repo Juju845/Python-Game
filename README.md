@@ -1,6 +1,6 @@
 # AETHERFALL: Das Flüstern des Waldes
 
-AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.5 expands the living forest with two explorable caves, roaming wildlife, rune-mechanism puzzles and three Echosucher-only hidden caches.
+AETHERFALL is a fullscreen 2D forest-adventure built with **Python + pygame-ce**. Version 4.6 turns the forest into a living mystery-survival expedition: a day/night cycle, dynamic weather, NPC routines and contracts, limited-focus exploration, and temporary world events build on the caves, wildlife and secrets from 4.5.
 
 ## Start the game
 
@@ -15,7 +15,19 @@ The game starts in fullscreen automatically. Press **F11** to switch between ful
 
 Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and effects can be loaded.
 
-## The new adventure
+## The new adventure — A living mystery expedition
+
+AETHERFALL is no longer a simple checklist of echoes followed by three memory tests. Each region is a small expedition with an NPC contract, clues to uncover, supplies to manage, a cave to explore and a resonance challenge to prepare for. Weather, time and short-lived events change what is happening while you explore.
+
+### Phase 3 — the living world (4.6)
+- The in-game day lasts six real minutes. The HUD shows the current time and weather.
+- Weather changes dynamically between clear skies, rain, fog and thunderstorms. Rain and storms slow movement; harsh weather also affects stamina recovery and wildlife behavior.
+- Mira, Elian and the Waldhüter follow daily routes, visit local landmarks and return home at night or during storms.
+- Three regional contracts now gate the shrines: Mira asks for 2 wood and 3 herbs; Elian asks for 3 stones and 2 light seeds; the Waldhüter asks for 2 echoes and at least one solved cave. Complete the matching contract before attempting that region's resonance trial.
+- The Echosucher consumes 22 focus. Focus regenerates over time, more slowly in bad weather. Q briefly reveals echoes and hidden caches, and can reveal a temporary forest event.
+- Weather-linked forest events appear for a limited time and fade if ignored. Find the signal with Q and reach it before it disappears; collecting it grants a light seed, herb and focus.
+- NPC dialogue now appears one character at a time. Press E/Enter/Space once to reveal the current line, again to advance to the next line, and again to close the conversation.
+
 
 - Explore three connected forest regions: Dämmerhain, Moosruinen and Nebelsee.
 - Use the Echosucher to reveal four hidden memory fragments. The fragments are placed regionally: one in Dämmerhain, two in Moosruinen and one at Nebelsee.
@@ -26,7 +38,7 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 - Solve cave mechanisms by activating the runes in the exact order described by the inscription. A wrong rune resets that cave's sequence; the completed mechanism unlocks its chest.
 - Find deer, foxes, rabbits, birds and moths roaming the three regions. Their idle movement is independent, and they flee when the explorer comes close.
 - Use Q, the Echosucher, to reveal three hidden caches across the regions. Each cache gives one light seed and one herb; cache discoveries are saved.
-- The Atlas and minimap mark cave entrances, discovered cave names and revealed/collected hidden caches. The journal and six-page tutorial explain the new exploration loop.
+- The Atlas and minimap mark cave entrances, discovered cave names and revealed/collected hidden caches. The journal and six-page tutorial explain the exploration loop.
 - Explore the new Dämmerhain brook, wildflower clearings, ferns, mushrooms, fallen leaves and drifting canopy particles.
 - Moosruinen and Nebelsee now have their own ground dressing too: moss/lichen and ruin spores in the ruins, reeds/pebbles and slow shoreline fog at the lake.
 - The full map now has a subtle camera look-ahead that responds to player movement.
@@ -50,7 +62,7 @@ Keep the `assets/` directory beside `AETHERFALL.py` so the credited music and ef
 
 ## Audio
 
-Music and sound effects have separate draggable volume sliders. The settings screen includes a test-tone button and reports whether the Pygame mixer initialized. The game now uses a built-in, fuller forest theme by default; an optional `forest_theme.ogg` or `forest_theme.wav` in `assets/audio/music/` takes priority. The older MP3 is only a final fallback. On Ubuntu/Linux the game prefers the PulseAudio-compatible interface used by standard PipeWire setups and falls back to ALSA if initialization fails. It uses the system's default output; when the test tone is silent, select your headset/speakers under **Ubuntu Settings → Sound → Output** and restart the game.
+The game generates an original 24-second forest score locally, using a gently shifting Am–F–C–G progression, warm low-register pads and a restrained melody inspired by the earlier forest-game soundtrack. It loops continuously and requires no download. Music and sound effects have separate draggable volume sliders. The settings screen includes a test-tone button and reports whether the Pygame mixer initialized. The generated 24-second forest score is used by default; an optional `forest_theme.ogg` or `forest_theme.wav` in `assets/audio/music/` takes priority. The older MP3 is only a final fallback. On Ubuntu/Linux the game prefers the PulseAudio-compatible interface used by standard PipeWire setups and falls back to ALSA if initialization fails. It uses the system's default output; when the test tone is silent, select your headset/speakers under **Ubuntu Settings → Sound → Output** and restart the game.
 
 See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 
@@ -60,7 +72,7 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 |---|---|
 | WASD / arrow keys | Move |
 | Shift | Sprint |
-| Q | Echosucher: reveal hidden echoes and hidden caches briefly |
+| Q | Echosucher: spends 22 focus to reveal echoes, hidden caches and current forest events briefly |
 | E | Gather, talk, discover landmarks, enter caves or interact with runes and chests |
 | Arrow keys | Repeat the rune sequence during shrine trials |
 | Tab | Inventory |
@@ -73,17 +85,17 @@ See [AUDIO_CREDITS.md](AUDIO_CREDITS.md) for asset credits and licenses.
 | F11 | Toggle fullscreen / windowed mode |
 | Mouse | Click menu, pause and tutorial buttons; drag audio sliders |
 
-The **Echosucher** is bound to **Q** (six seconds of reveal, fourteen-second cooldown). It also reveals three hidden caches. In caves, use WASD/arrows to move; press **E** near each rune, the chest or the exit. Read the wall inscription to learn the correct rune order. Animals roam independently and flee when approached. At a shrine, press **E** after finding the required regional echoes. Memorise the lit rune sequence and repeat it with the arrow keys or mouse. **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
+The **Echosucher** is bound to **Q** (six seconds of reveal, eight-second cooldown, 22 focus). Focus recovers over time; weather affects its recovery rate. Temporary forest events remain available for about 48 seconds once they appear. In caves, use WASD/arrows to move; press **E** near each rune, the chest or the exit. Read the wall inscription to learn the correct rune order. Animals roam independently and flee when approached. At a shrine, press **E** after finding the required regional echoes. Memorise the lit rune sequence and repeat it with the arrow keys or mouse. **H does not open the main menu**; use the visible **HAUPTMENÜ** button in the pause screen.
 
 ## Saves
 
 - Game progress: `~/.aetherfall_reforged.json` (version 9)
 - Settings: `~/.aetherfall_settings.json`
 
-The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.5 saves store completed trials, echo progress, landmarks, cave discoveries/solutions/rewards and hidden cache discoveries as version 9. Existing version 8 saves keep all 4.4 progress; new cave and cache discoveries start fresh.
+The old 3.6 signal/memory format is not migrated. AETHERFALL 4.0–4.2 saves keep your player position and material stash, but the old shrine progression is restarted because the game now uses regional echoes and rune trials. New 4.5 saves store completed trials, echo progress, landmarks, cave discoveries/solutions/rewards and hidden cache discoveries as version 9. New 4.6 saves use version 10 and additionally store NPC contracts, the in-game clock, current weather, focus and collected world events. Existing version 8 saves keep all 4.4 progress; new cave and cache discoveries start fresh.
 
 ## Automated checks and status
 
-GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark/cave markers, tutorial, NPC dialogue, Echosucher, echo placement, shrine rune trials, cave entry/exit and rendering, cave rune puzzles/chest rewards, roaming/fleeing animal logic, hidden cache reveal/rewards/save persistence, movement easing, migration and final unlock.
+GitHub Actions runs a Python syntax check and a headless game smoke test. These verify the intro, menu navigation, Atlas/minimap and landmark/cave markers, tutorial, animated NPC dialogue, all three contracts, day/night clock, temporary world-event rewards, Echosucher, echo placement, shrine rune trials, cave entry/exit and rendering, cave rune puzzles/chest rewards, weather-aware wildlife, hidden cache reveal/rewards/save persistence, movement easing, migration and final unlock.
 
-This is a new playable foundation, not yet a finished commercial/Steam release. It still needs a real playtest on the target Ubuntu PC, visual tuning on the actual display, and confirmation that the selected Linux audio output is audible.
+This is a growing playable foundation, not yet a finished commercial/Steam release. The automated test uses dummy video/audio; it cannot confirm the actual picture, frame rate or sound output. A real playtest on the target Ubuntu PC is still needed.
