@@ -34,8 +34,10 @@ Die Karte wird aus einem Seed erzeugt. Die vier Hauptorte und die Pfade zwischen
 
 Ubuntu / Linux:
 
-    python3 -m pip install --user pygame-ce
-    python3 WILDSHIFT.py
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install pygame-ce
+    python WILDSHIFT.py
 
 In Thonny: pygame-ce über die Paketverwaltung installieren, WILDSHIFT.py öffnen und mit F5 starten.
 
