@@ -25,7 +25,7 @@ AETHERFALL is no longer a simple checklist of echoes followed by three memory te
 - Mira, Elian and the Waldhüter follow daily routes, visit local landmarks and return home at night or during storms. Animals now also stop to forage or rest, flee from the explorer, and react to rain, storms and night. Birds move between distant perches faster than ground animals.
 - Three regional contracts now gate the shrines: Mira asks for 2 wood and 3 herbs; Elian asks for 3 stones and 2 light seeds; the Waldhüter asks for 2 echoes and at least one solved cave. Complete the matching contract before attempting that region's resonance trial.
 - The Echosucher consumes 22 focus. Focus regenerates over time, more slowly in bad weather. Q briefly reveals echoes and hidden caches, and can reveal a temporary forest event.
-- Weather-linked forest events appear for a limited time and fade if ignored. Find the signal with Q and reach it before it disappears; collecting it grants a light seed, herb and focus.
+- Weather-linked forest events appear for a limited time and fade if ignored. Find the signal with Q and reach it before it disappears; collecting it grants a light seed, herb and focus. At night, a separate secret called NACHTFLÜSTERN can appear.
 - NPC dialogue now appears one character at a time. Press E/Enter/Space once to reveal the current line, again to advance to the next line, and again to close the conversation.
 
 - Explore three connected forest regions: Dämmerhain, Moosruinen and Nebelsee.
