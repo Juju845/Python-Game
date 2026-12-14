@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AETHERFALL 4.5: Das Flüstern des Waldes — caves, wildlife and hidden mechanisms."""
+"""AETHERFALL 4.6: Die lebendige Welt — expedition, weather, quests and dynamic forest events."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pygame
 
 TITLE = "AETHERFALL: DAS FLÜSTERN DES WALDES"
-VERSION = "4.5.0"
+VERSION = "4.6.0"
 BASE_W, BASE_H = 1600, 900
 WORLD = (3200, 2300)
 ROOT = Path(__file__).resolve().parent
@@ -217,37 +217,52 @@ class Audio:
         self.apply_volumes()
 
     def _make_ambient_music(self):
-        """Generate a gentle but clearly audible, seamless forest theme."""
+        """Warm, low-register 24-second forest score with a seamless chord cycle.
+
+        It follows the older forest-game arrangement: Am-F-C-G, slowly shifting
+        pads and a restrained melody. No sharp high-pitched pings are used.
+        """
         mixer_info = pygame.mixer.get_init()
         rate = mixer_info[0] if mixer_info else 44100
-        duration = 16.0
+        duration = 24.0
         count = int(rate * duration)
         samples = array.array("h")
         chords = (
-            (55.0, (110.0, 164.81, 220.0, 261.63)),
-            (43.65, (87.31, 130.81, 174.61, 220.0)),
-            (65.41, (130.81, 164.81, 196.0, 261.63)),
-            (49.0, (98.0, 146.83, 196.0, 246.94)),
+            (55.0, (110.00, 164.81, 220.00, 261.63)),
+            (43.65, (87.31, 130.81, 174.61, 220.00)),
+            (65.41, (130.81, 164.81, 196.00, 261.63)),
+            (49.00, (98.00, 146.83, 196.00, 246.94)),
         )
+        melody = (196.00, 220.00, 246.94, 220.00,
+                  174.61, 196.00, 220.00, 196.00,
+                  164.81, 196.00, 220.00, 196.00,
+                  146.83, 174.61, 196.00, 174.61)
         for i in range(count):
             t = i / rate
-            section = t / 4.0
-            idx = int(section) % 4
-            blend = 0.5 - 0.5 * math.cos(math.pi * clamp((section - int(section) - 0.78) / 0.22, 0.0, 1.0))
-            bass_a, notes_a = chords[idx]
-            bass_b, notes_b = chords[(idx + 1) % 4]
-            pad_a = sum(math.sin(math.tau * hz * t + n * 0.13) * (0.18 if n == 0 else 0.105)
-                        for n, hz in enumerate(notes_a))
-            pad_b = sum(math.sin(math.tau * hz * t + n * 0.13) * (0.18 if n == 0 else 0.105)
-                        for n, hz in enumerate(notes_b))
+            section = int(t / 6.0) % 4
+            local = (t % 6.0) / 6.0
+            blend = 0.5 - 0.5 * math.cos(math.pi * clamp((local - 0.82) / 0.18, 0.0, 1.0))
+            bass_a, notes_a = chords[section]
+            bass_b, notes_b = chords[(section + 1) % 4]
+            pad_a = sum(math.sin(math.tau * hz * t + voice * 0.16) *
+                        (0.17 if voice == 0 else 0.095)
+                        for voice, hz in enumerate(notes_a))
+            pad_b = sum(math.sin(math.tau * hz * t + voice * 0.16) *
+                        (0.17 if voice == 0 else 0.095)
+                        for voice, hz in enumerate(notes_b))
             pad = pad_a * (1.0 - blend) + pad_b * blend
             bass = (math.sin(math.tau * bass_a * t) * (1.0 - blend) +
-                    math.sin(math.tau * bass_b * t) * blend) * 0.24
-            shimmer = math.sin(math.tau * (196.0 if idx % 2 == 0 else 174.61) * t) * 0.055
-            slow = 0.94 + 0.06 * math.sin(math.tau * t / duration)
-            edge = min(1.0, t / 0.2, (duration - t) / 0.2)
-            value = int(8200 * (pad + bass + shimmer) * slow * edge)
-            samples.extend((value, int(value * 0.97)))
+                    math.sin(math.tau * bass_b * t) * blend) * 0.25
+            phrase_index = int(t / 1.5) % len(melody)
+            note_age = (t % 1.5) / 1.5
+            note_env = math.sin(math.pi * clamp(note_age, 0.0, 1.0)) ** 0.65
+            note = math.sin(math.tau * melody[phrase_index] * t) * 0.045 * note_env
+            low_air = math.sin(math.tau * 55.0 * t) * 0.055
+            pulse = 0.965 + 0.035 * math.sin(math.tau * t / 6.0)
+            value = (pad + bass + note + low_air) * pulse
+            left = int(clamp(value * 7900, -25000, 25000))
+            right = int(clamp(value * 7650, -25000, 25000))
+            samples.extend((left, right))
         return pygame.mixer.Sound(buffer=samples.tobytes())
 
     def _start_music(self):
@@ -404,16 +419,35 @@ class Game:
         self.memories = []
         self.dialogue = None
         self.npcs = [
-            {"pos": (500, 1310), "name": "MIRA",
+            {"pos": (500, 1310), "home_pos": (500, 1310), "route": [(500, 1310), (260, 720), (300, 1740), (500, 1310)], "quest_id": "mira", "name": "MIRA",
              "line": "Im Dämmerhain liegt ein Echo. Der Echosucher zeigt dir seine Spur. Auch alte Orte erzählen Geschichten: Achte auf Mondquell, Wurzelbogen und Flüsterlichtung.",
              "coat": (65, 155, 151), "hair": (36, 48, 62)},
-            {"pos": (1740, 1060), "name": "ELIAN",
+            {"pos": (1740, 1060), "home_pos": (1740, 1060), "route": [(1740, 1060), (1560, 1540), (1905, 430), (1740, 1060)], "quest_id": "elian", "name": "ELIAN",
              "line": "Die Moosruinen bewahren zwei Echos. Dort ist die Resonanzfolge länger. Schau genau hin, bevor du die Runen wiederholst.",
              "coat": (94, 116, 190), "hair": (55, 57, 78)},
-            {"pos": (2460, 1430), "name": "WALDHÜTER",
+            {"pos": (2460, 1430), "home_pos": (2460, 1430), "route": [(2460, 1430), (2580, 650), (2850, 1880), (2460, 1430)], "quest_id": "warden", "name": "WALDHÜTER",
              "line": "Am Nebelsee wartet das letzte Echo. Bestehe die längste Resonanzprüfung und das Waldherz wird wieder schlagen.",
              "coat": (167, 104, 71), "hair": (47, 42, 42)},
         ]
+        # Phase 3: living-world systems.
+        self.world_clock = 8.0
+        self.weather = "clear"
+        self.weather_timer = 72.0
+        self.lightning = 0.0
+        self.focus = 100.0
+        self.quest_state = {"mira": 0, "elian": 0, "warden": 0}
+        self.quest_marks = set()
+        self.dialogue_lines = []
+        self.dialogue_index = 0
+        self.dialogue_chars = 0.0
+        self.world_event = None
+        self.world_event_timer = 62.0
+        self.world_events_found = 0
+        self.world_event_points = {
+            0: ((740, 920), (360, 1640), (890, 500)),
+            1: ((1320, 1250), (1880, 720), (1460, 560)),
+            2: ((2460, 1120), (2870, 1720), (2300, 560))
+        }
         self.landmarks = [
             {"id": 0, "name": "MONDQUELL", "pos": (260, 720), "zone": 0,
              "kind": "spring", "lore": "Klares Wasser erinnert sich an jeden Stern."},
@@ -1059,7 +1093,7 @@ class Game:
             pass
     def save(self, quiet=False):
         data = {
-            "version": 9,
+            "version": 10,
             "player": {"x": self.player["x"], "y": self.player["y"]},
             "shrines": sorted(self.activated),
             "gathered": sorted(self.collected),
@@ -1071,7 +1105,13 @@ class Game:
             "secrets_found": sorted(self.found_secrets),
             "resources": self.resources,
             "play_time": self.play_time,
-            "tutorial_done": self.tutorial_done
+            "tutorial_done": self.tutorial_done,
+            "quest_state": self.quest_state,
+            "quest_marks": sorted(self.quest_marks),
+            "world_clock": self.world_clock,
+            "weather": self.weather,
+            "world_events_found": self.world_events_found,
+            "focus": self.focus
         }
         try:
             temporary = SAVE.with_suffix(".tmp")
@@ -1148,6 +1188,29 @@ class Game:
             }
             self.play_time = max(0.0, float(data.get("play_time", 0)))
             self.tutorial_done = bool(data.get("tutorial_done", False))
+            self.quest_state = {"mira": 0, "elian": 0, "warden": 0}
+            if save_version >= 10:
+                loaded_quests = data.get("quest_state", {})
+                self.quest_state = {key: max(0, min(2, int(loaded_quests.get(key, 0))))
+                                    for key in self.quest_state}
+                self.quest_marks = {int(i) for i in data.get("quest_marks", [])
+                                    if str(i).isdigit() and 0 <= int(i) < 3}
+                self.world_clock = float(data.get("world_clock", 8.0)) % 24.0
+                self.weather = data.get("weather", "clear")
+                if self.weather not in ("clear", "rain", "fog", "storm"):
+                    self.weather = "clear"
+                self.world_events_found = max(0, int(data.get("world_events_found", 0)))
+                self.focus = clamp(float(data.get("focus", 100.0)), 0.0, 100.0)
+            else:
+                self.quest_marks = set(self.activated)
+                for quest_key, zone_id in (("mira", 0), ("elian", 1), ("warden", 2)):
+                    self.quest_state[quest_key] = 2 if zone_id in self.quest_marks else 0
+                self.world_clock = 8.0
+                self.weather = "clear"
+                self.world_events_found = 0
+                self.focus = 100.0
+            self.world_event = None
+            self.world_event_timer = random.uniform(55.0, 80.0)
             if not quiet:
                 self.notice("EXPEDITION GELADEN.")
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
