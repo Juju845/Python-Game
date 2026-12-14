@@ -1408,6 +1408,7 @@ class Game:
         lines = []
         if state == 0:
             self.quest_state[key] = 1
+            self.save(quiet=True)
             if key == "mira":
                 lines = ["Der Wald verliert seine Schutzpfade. Ich brauche zwei Stücke Holz und drei Kräuter.",
                          "Bring sie zurück zu mir. Erst dann kann die Wurzelquelle wieder sicher erwachen."]
@@ -3787,23 +3788,23 @@ class Game:
         self.panel(rect, 250, (163, 181, 126))
         pages = [
             ("DIE STILLE IST NICHT NATÜRLICH",
-             "Der Aetherwald hat seine Erinnerung verloren. Drei Resonanzschreine halten ihn zusammen. Du bist hier, um herauszufinden, was geschehen ist.",
-             "DEIN AUFTRAG", "Finde vier Echosplitter und erwecke alle drei Schreine."),
-            ("FOLGE DEN ECHO-SPUREN",
-             "Die Splitter liegen versteckt in den drei Regionen. Drücke Q, um ihre Spuren kurz aufzudecken. Der Impuls lädt danach wieder auf.",
-             "ECHOSUCHER", "Q  ·  6 Sekunden sichtbar  ·  14 Sekunden Abklingzeit"),
-            ("PRÄGE DIR DIE RUNEN EIN",
-             "Hast du genug Echos aus einer Region, gehe zu ihrem Schrein und drücke E. Merke dir die leuchtenden Zeichen und wiederhole die Folge.",
-             "RESONANZPRÜFUNG", "Pfeiltasten oder die vier Runenfelder anklicken."),
-            ("DIE KARTE IST DEIN KOMPASS",
-             "Mit M öffnest du den Atlas. Der helle Punkt zeigt dich, die Pfadlinie führt durch alle Regionen. Klicke einen Schrein an, um sein Ziel zu sehen.",
-             "ATLAS", "M  ·  Karte öffnen/schließen  ·  J  ·  Tagebuch"),
-            ("ERKUNDEN STATT ABARBEITEN",
-             "Sprich mit Mira, Elian und dem Waldhüter. Entdecke Mondquell, Wurzelbogen und Flüsterlichtung mit E. Fundorte erscheinen im Atlas; Materialien bleiben optional.",
-             "WEITER", "E  ·  Orte entdecken  ·  M  ·  Atlas  ·  SHIFT  ·  Sprinten"),
-            ("HÖHLEN, TIERE UND GEHEIMNISSE",
-             "Finde zwei Höhleneingänge. Lies die Wandinschrift und aktiviere die Runen in der richtigen Reihenfolge. Die Truhe öffnet sich erst nach dem Rätsel. Tiere streifen durch den Wald und fliehen vor dir.",
-             "LOS GEHT'S", "Q  ·  Verborgene Truhen finden  ·  E  ·  Runen und Truhen")
+             "Der Aetherwald verändert sich. Drei Regionen, drei Hüter und drei Schreine sind durch ein altes Geheimnis verbunden. Du musst Spuren lesen, Vorräte planen und entscheiden, welchem Hinweis du folgst.",
+             "DEIN ZIEL", "Erfülle die regionalen Aufträge und finde heraus, was den Wald zerreißt."),
+            ("DER WALD ZEIGT NICHT ALLES",
+             "Q aktiviert den Echosucher. Er kostet 22 Fokus und zeigt Echos, verborgene Kisten und zeitlich begrenzte Waldzeichen für kurze Zeit. Fokus regeneriert langsam; schlechtes Wetter bremst ihn.",
+             "ECHOSUCHER", "Q  ·  6 Sekunden sichtbar  ·  8 Sekunden Abklingzeit  ·  22 Fokus"),
+            ("VERDIENE DIR DIE RESONANZ",
+             "Ein Schrein öffnet sich erst nach dem Auftrag seines Hüters und den benötigten regionalen Echos. Die Runenfolgen werden länger: vier, sechs und acht Zeichen. Fehler bedeuten einen neuen Versuch.",
+             "RESONANZPRÜFUNG", "Merke dir die Folge  ·  Pfeiltasten oder Runenfelder anklicken"),
+            ("ZEIT UND WETTER ÄNDERN ALLES",
+             "Ein kompletter Tag dauert sechs Minuten. Regen, Nebel und Gewitter verändern Sicht, Bewegung und Tierverhalten. Menschen gehen ihren Tagesrouten nach und kehren nachts nach Hause zurück.",
+             "LEBENDIGE WELT", "Der HUD zeigt Uhrzeit und Wetter  ·  Plane deine Wege"),
+            ("DIE HÜTER BRAUCHEN DICH",
+             "Mira benötigt 2 Holz und 3 Kräuter. Elian braucht 3 Steine und 2 Licht-Samen. Der Waldhüter verlangt 2 Echos und eine gelöste Höhle. Mit E sprichst du; die Buchstaben erscheinen nacheinander.",
+             "REGIONALE AUFTRÄGE", "E  ·  Sprechen, Vorräte abgeben und Orte entdecken"),
+            ("SIGNALE VERSCHWINDEN WIEDER",
+             "Höhlen enthalten längere Runenrätsel. Tiere ruhen und suchen Nahrung. Seltene Waldzeichen bleiben nur kurz: aktiviere Q, finde das Signal und erreiche es rechtzeitig. Die Karte hilft dir bei der Orientierung.",
+             "LOS GEHT'S", "WASD  ·  Bewegen  ·  SHIFT  ·  Sprinten  ·  M  ·  Atlas  ·  J  ·  Tagebuch")
         ]
         title, body, tag, controls = pages[self.tutorial_page]
         page_count = len(pages)
