@@ -140,10 +140,11 @@ game.state = "playing"
 
 # Discover a handcrafted Dämmerhain landmark and verify version-8 persistence.
 landmark = game.landmarks[0]
+seed_before_landmark = game.resources["seed"]
 game.player["x"], game.player["y"] = landmark["pos"]
 game.interact()
 assert landmark["id"] in game.discovered_landmarks
-assert game.resources["seed"] == 1
+assert game.resources["seed"] == seed_before_landmark + 1
 game.save(quiet=True)
 game.load(quiet=True)
 assert landmark["id"] in game.discovered_landmarks
