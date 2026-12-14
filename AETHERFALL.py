@@ -2232,6 +2232,15 @@ class Game:
                 pygame.draw.polygon(surface, (82, 112, 101), points)
                 pygame.draw.line(surface, (144, 164, 142), (sx - 2, sy - 2), (sx + 2, sy - 3), 1)
             elif mark["kind"] == "waterflower":
+                # Slow concentric ripples animate the quiet water around each lily.
+                ripple_phase = self.elapsed * 1.15 + mark["phase"]
+                ripple_size = 9 + int((0.5 + 0.5 * math.sin(ripple_phase)) * 5)
+                pygame.draw.ellipse(surface, (100, 145, 137),
+                                    (sx - ripple_size, sy - ripple_size // 2,
+                                     ripple_size * 2, ripple_size), 1)
+                pygame.draw.ellipse(surface, (125, 165, 151),
+                                    (sx - ripple_size - 5, sy - ripple_size // 2 - 2,
+                                     (ripple_size + 5) * 2, ripple_size + 4), 1)
                 for petal_index in range(5):
                     angle = petal_index * math.tau / 5
                     px = sx + int(math.cos(angle) * 4)
