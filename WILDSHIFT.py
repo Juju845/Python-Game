@@ -384,8 +384,8 @@ class World:
         if any(self.tile_at(x, y) == "water" for x, y in points):
             return True
         cell_x, cell_y = int(px // TILE), int(py // TILE)
-        for cy in range(cell_y - 1, cell_y + 2):
-            for cx in range(cell_x - 1, cell_x + 2):
+        for cy in range(cell_y - 2, cell_y + 3):
+            for cx in range(cell_x - 2, cell_x + 3):
                 for prop in self.prop_grid.get((cx, cy), ()):
                     if not prop.depleted and distance(px, py, prop.x, prop.y) < prop.radius + radius:
                         return True
@@ -1761,7 +1761,7 @@ class Game:
         """Kleine Nebelkarte mit nur bereits entdeckten Feldern."""
         p=self.player
         w,h=self.screen.get_size()
-        rect=pygame.Rect(w-150,h-148,130,128)
+        rect=pygame.Rect(w-150,116,130,128)
         self.draw_panel(rect,(10,22,18,225),(111,145,104,180),9)
         tx,ty=int(p.x//TILE),int(p.y//TILE)
         cell=6
@@ -1861,10 +1861,12 @@ class Game:
         x,y=int(obj.x-cx),int(obj.y-cy)
         if obj.kind.startswith("tree_"):
             arr=self.art[obj.kind]
-            spr=arr[hash(obj.uid)%len(arr)]
+            stable=sum((i+1)*ord(ch) for i,ch in enumerate(obj.uid))
+            spr=arr[stable%len(arr)]
             self.screen.blit(spr,(x-spr.get_width()//2,y-spr.get_height()+14))
         elif obj.kind=="rock":
-            spr=self.art["rock"][hash(obj.uid)%3]
+            stable=sum((i+1)*ord(ch) for i,ch in enumerate(obj.uid))
+            spr=self.art["rock"][stable%3]
             self.screen.blit(spr,(x-spr.get_width()//2,y-spr.get_height()+12))
         elif obj.kind=="site":
             site=next((s for s in SITES if "site:"+s["id"]==obj.uid),None)
