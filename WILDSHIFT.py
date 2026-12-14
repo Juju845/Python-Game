@@ -1213,93 +1213,137 @@ class Game:
         return best
 
     def interact(self):
-        p=self.player
-        # Fische lassen sich an ruhigen Ufern mit etwas Geduld von Hand fangen.
-        tx,ty=int(p.x//TILE),int(p.y//TILE)
-        for yy in range(max(0,ty-2),min(MAP_H,ty+3)):
-            for xx in range(max(0,tx-2),min(MAP_W,tx+3)):
-                if self.world.tiles[yy][xx]=="water" and distance(p.x,p.y,xx*TILE+16,yy*TILE+16)<58:
-                    got=p.inventory.add("fish",1)
-                    if got:
-                        self.reward_text(p.x,p.y-12,"+1 Bachforelle")
-                    else:
-                        self.toast("Dein Rucksack ist zu schwer.")
-                    return
-        # Regionale Wiederherstellungsorte haben Vorrang vor kleinen Sammelobjekten.
+        p = self.player
+        # Lebensorte haben Vorrang, damit man an der Küste nicht versehentlich fischt.
         for site in SITES:
-            sx,sy=site["x"]*TILE+16,site["y"]*TILE+16
-            if distance(p.x,p.y,sx,sy)<88:
+            sx, sy = site["x"] * TILE + 16, site["y"] * TILE + 16
+            if distance(p.x, p.y, sx, sy) < 88:
                 self.restore_site(site)
                 return
-        for b in self.world.buildings:
-            if distance(p.x,p.y,b.x,b.y)<68:
-                if b.kind=="campfire":
-                    b.fuel=min(100,b.fuel+18)
-                    self.toast("Du legst Holz nach. Das Feuer knistert.")
-                elif b.kind=="shelter":
-                    self.time_of_day=(.28 if self.time_of_day>.75 or self.time_of_day<.25 else self.time_of_day+.18)%1
-                    self.day+=1 if self.time_of_day<.32 else 0
-                    p.health=min(100,p.health+24);p.stamina=100;p.warmth=100
-                    self.toast("Du ruhst dich im Unterstand aus.")
-                elif b.kind=="workbench":
-                    self.mode="craft"
-                elif b.kind=="ward_lamp":
-                    b.fuel=min(100,b.fuel+22)
-                    self.toast("Die Bannlaterne leuchtet wieder.")
+
+        # Erst nach der Wiederherstellung aller vier Orte erwacht das Wurzelherz.
+        heart_x, heart_y = 74 * TILE + 16, 55 * TILE + 16
+        if distance(p.x, p.y, heart_x, heart_y) < 90:
+            if len(self.world.completed_sites) == len(SITES):
+                self.mode = "victory"
+                self.save_game(quiet=True)
+                self.audio.play("site")
                 return
-        for a in self.world.creatures:
-            if distance(p.x,p.y,a.x,a.y)<58:
-                if a.kind not in self.discovered_species:
-                    self.discovered_species.add(a.kind)
-                    a.discovered=True
-                    self.add_float("Art entdeckt: "+a.kind.replace("_"," "),a.x,a.y-18,PALETTE["mint"])
-                    self.toast("Beobachtung notiert: "+a.kind.replace("_"," ").title())
+            self.toast("Das Wurzelherz ist noch still. Erneuere zuerst die vier Lebensorte.")
+            return
+
+        for building in self.world.buildings:
+            if distance(p.x, p.y, building.x, building.y) >= 68:
+                continue
+            if building.kind == "campfire":
+                if building.fuel > 0 and p.inventory.has("fish"):
+                    if p.inventory.weight() + ITEMS["cooked_fish"][3] <= p.inventory.capacity:
+                        p.inventory.remove("fish", 1)
+                        p.inventory.add("cooked_fish", 1)
+                        building.fuel = max(0, building.fuel - 5)
+                        self.toast("Die Forelle brutzelt über dem Feuer. +1 gebratene Forelle.")
+                        self.audio.play("craft")
+                    else:
+                        self.toast("Dein Rucksack ist zu schwer für die fertige Mahlzeit.")
+                elif p.inventory.remove("wood", 2):
+                    building.fuel = min(100, building.fuel + 30)
+                    self.toast("Du legst zwei Scheite nach. Das Feuer knistert.")
+                else:
+                    self.toast("Zum Nachlegen brauchst du zwei Scheite Holz.")
+            elif building.kind == "shelter":
+                self.time_of_day = (.28 if self.time_of_day > .75 or self.time_of_day < .25 else self.time_of_day + .18) % 1
+                p.health = min(100, p.health + 24)
+                p.stamina = 100
+                p.warmth = 100
+                self.toast("Du ruhst dich im Unterstand aus.")
+            elif building.kind == "workbench":
+                self.mode = "craft"
+            elif building.kind == "ward_lamp":
+                if p.inventory.remove("resin", 1):
+                    building.fuel = min(100, building.fuel + 28)
+                    self.toast("Du füllst Harz nach. Die Bannlaterne leuchtet wieder.")
+                else:
+                    self.toast("Zum Nachfüllen brauchst du Baumharz.")
+            return
+
+        for creature in self.world.creatures:
+            if distance(p.x, p.y, creature.x, creature.y) < 58:
+                if creature.kind not in self.discovered_species:
+                    self.discovered_species.add(creature.kind)
+                    creature.discovered = True
+                    self.add_float("Art entdeckt: " + creature.kind.replace("_", " "), creature.x, creature.y - 18, PALETTE["mint"])
+                    self.toast("Beobachtung notiert: " + creature.kind.replace("_", " ").title())
                     self.mark_tutorial("observe")
                     self.audio.play("pickup")
                 else:
                     self.toast("Du beobachtest das Tier aus respektvollem Abstand.")
                 return
-        obj=self.nearest_prop()
-        if not obj:
-            self.toast("Hier gibt es gerade nichts zum Untersuchen.")
+
+        obj = self.nearest_prop()
+        if obj:
+            if obj.kind.startswith("tree_"):
+                if not p.inventory.has("stone_axe"):
+                    self.toast("Für diesen Baum brauchst du ein Steinbeil.")
+                    return
+                amount = random.randint(2, 4)
+                obj.depleted = True
+                self.world.depleted.add(obj.uid)
+                got = p.inventory.add("wood", amount)
+                self.reward_text(obj.x, obj.y, "+" + str(got) + " Hartholz")
+                return
+            if obj.kind == "rock":
+                if not p.inventory.has("stone_pick"):
+                    self.toast("Felsen lassen sich mit einer Steinspitzhacke lösen.")
+                    return
+                got = p.inventory.add("stone", random.randint(2, 3))
+                obj.depleted = True
+                self.world.depleted.add(obj.uid)
+                self.reward_text(obj.x, obj.y, "+" + str(got) + " Stein")
+                return
+            map_items = {
+                "berry": "berries", "herb": "herb", "mushroom": "mushroom",
+                "reed": "reed", "branch": "branch", "fiber": "fiber",
+                "stone": "stone", "fur": "hide", "resin": "resin",
+                "crystal": "crystal", "driftwood": "driftwood", "flint": "flint",
+            }
+            key = map_items.get(obj.kind)
+            if key:
+                if key == "crystal" and not p.inventory.has("stone_pick"):
+                    self.toast("Nebelglas ist hart. Dafür brauchst du eine Spitzhacke.")
+                    return
+                got = p.inventory.add(key, obj.amount)
+                if got:
+                    obj.depleted = True
+                    self.world.depleted.add(obj.uid)
+                    if key == "resin" and p.inventory.has("lantern"):
+                        p.lantern_fuel = min(100, p.lantern_fuel + got * 18)
+                    self.reward_text(obj.x, obj.y, f"+{got} {ITEMS[key][0]}")
+                    self.mark_tutorial("gather")
+                else:
+                    self.toast("Dein Rucksack ist zu schwer. Nutze etwas oder baue einen Rucksack.")
+                return
+
+        # Ufer-Aktionen kommen zuletzt: Sie blockieren keine Orte oder Sammelstellen.
+        tx, ty = int(p.x // TILE), int(p.y // TILE)
+        near_water = any(
+            self.world.tiles[yy][xx] == "water"
+            and distance(p.x, p.y, xx * TILE + 16, yy * TILE + 16) < 58
+            for yy in range(max(0, ty - 2), min(MAP_H, ty + 3))
+            for xx in range(max(0, tx - 2), min(MAP_W, tx + 3))
+        )
+        if near_water and p.inventory.has("waterskin") and p.waterskin_water < 3:
+            p.waterskin_water = 3
+            self.toast("Die Feldflasche ist mit frischem Wasser gefüllt.")
+            self.audio.play("pickup")
             return
-        if obj.kind.startswith("tree_"):
-            if not p.inventory.has("stone_axe"):
-                self.toast("Für diesen Baum brauchst du ein Steinbeil.")
-                return
-            amount=random.randint(2,4)
-            obj.depleted=True
-            self.world.depleted.add(obj.uid)
-            got=p.inventory.add("wood",amount)
-            self.reward_text(obj.x,obj.y,"+"+str(got)+" Hartholz")
-        elif obj.kind=="rock":
-            if not p.inventory.has("stone_pick"):
-                self.toast("Felsen lassen sich mit einer Steinspitzhacke lösen.")
-                return
-            got=p.inventory.add("stone",random.randint(2,3))
-            obj.depleted=True;self.world.depleted.add(obj.uid)
-            self.reward_text(obj.x,obj.y,"+"+str(got)+" Stein")
-        else:
-            map_items={"berry":"berries","herb":"herb","mushroom":"mushroom","reed":"reed",
-                       "branch":"branch","fiber":"fiber","stone":"stone","fur":"hide","resin":"resin","crystal":"crystal","driftwood":"driftwood","flint":"flint"}
-            key=map_items.get(obj.kind)
-            if not key:
-                return
-            amount=obj.amount
-            if key=="crystal" and not p.inventory.has("stone_pick"):
-                self.toast("Nebelglas ist hart. Dafür brauchst du eine Spitzhacke.")
-                return
-            got=p.inventory.add(key,amount)
-            obj.depleted=True
-            self.world.depleted.add(obj.uid)
+        if near_water:
+            got = p.inventory.add("fish", 1)
             if got:
-                if key=="resin" and p.inventory.has("lantern"):
-                    p.lantern_fuel=min(100,p.lantern_fuel+got*18)
-                self.reward_text(obj.x,obj.y,f"+{got} {ITEMS[key][0]}")
-                self.audio.play("pickup")
-                self.mark_tutorial("gather")
+                self.reward_text(p.x, p.y - 12, "+1 Bachforelle")
             else:
-                self.toast("Dein Rucksack ist zu schwer. Baue einen Rucksack oder nutze etwas.")
+                self.toast("Dein Rucksack ist zu schwer.")
+            return
+        self.toast("Hier gibt es gerade nichts zum Untersuchen.")
 
     def reward_text(self,x,y,label):
         self.add_float(label,x,y-18)
