@@ -1224,6 +1224,8 @@ class Game:
         candidates.extend((dist(player_pos, node["pos"]), "resource", node)
                           for node in self.gather_nodes if node["id"] not in self.collected)
         candidates.extend((dist(player_pos, npc["pos"]), "npc", npc) for npc in self.npcs)
+        if self.world_event and self.scan_t > 0:
+            candidates.append((dist(player_pos, self.world_event["pos"]), "event", self.world_event))
         candidates.extend((dist(player_pos, landmark["pos"]), "landmark", landmark)
                           for landmark in self.landmarks
                           if landmark["id"] not in self.discovered_landmarks)
@@ -1335,6 +1337,174 @@ class Game:
         self.notice(cache["name"] + " · +1 LICHT-SAMEN · +1 WALDKRAUT · " + cache["lore"], 4.8)
         self.save(quiet=True)
 
+    def clock_label(self):
+        hour = int(self.world_clock) % 24
+        minute = int((self.world_clock - hour) * 60)
+        return f"{hour:02d}:{minute:02d}"
+
+    def update_world_clock(self, dt):
+        # A complete in-game day lasts six real minutes.
+        self.world_clock = (self.world_clock + dt * 24.0 / 360.0) % 24.0
+        self.weather_timer -= dt
+        self.lightning = max(0.0, self.lightning - dt * 2.8)
+        if self.weather_timer <= 0.0:
+            previous = self.weather
+            choices = ("clear", "rain", "fog", "storm")
+            weights = (0.38, 0.25, 0.23, 0.14)
+            self.weather = random.choices(choices, weights=weights, k=1)[0]
+            if self.weather == previous:
+                self.weather = random.choice([item for item in choices if item != previous])
+            self.weather_timer = random.uniform(58.0, 105.0)
+            labels = {"clear": "KLARE LUFT", "rain": "REGEN ZIEHT AUF",
+                      "fog": "DICHTER NEBEL", "storm": "GEWITTER"}
+            self.notice("WETTERWECHSEL  ·  " + labels[self.weather], 3.2)
+        if self.weather == "storm" and random.random() < dt * 0.11:
+            self.lightning = 0.85
+
+    def update_npc_routines(self, dt):
+        period = 0 if self.world_clock < 10.0 else 1 if self.world_clock < 16.0 else 2
+        for npc in self.npcs:
+            route = npc.get("route", ())
+            if not route:
+                continue
+            target = npc.get("home_pos", npc["pos"]) if (
+                self.weather == "storm" or self.world_clock >= 21.0 or self.world_clock < 5.0
+            ) else route[period]
+            x, y = npc["pos"]
+            dx, dy = target[0] - x, target[1] - y
+            length = math.hypot(dx, dy)
+            step = 44.0 * dt
+            if length > step and length > 0.1:
+                x += dx / length * step
+                y += dy / length * step
+            else:
+                x, y = target
+            npc["pos"] = (x, y)
+
+    def update_world_event(self, dt):
+        if self.world_event:
+            self.world_event["time_left"] -= dt
+            if self.world_event["time_left"] <= 0:
+                self.world_event = None
+                self.world_event_timer = random.uniform(45.0, 75.0)
+                self.notice("Das Waldzeichen ist wieder verblasst.", 2.6)
+            return
+        self.world_event_timer -= dt
+        if self.world_event_timer > 0:
+            return
+        zone = 0 if self.player["x"] < 1080 else 1 if self.player["x"] < 2140 else 2
+        pos = random.choice(self.world_event_points[zone])
+        names = {"clear": "WANDERLICHT", "rain": "MONDTAUTROPFEN",
+                 "fog": "NEBELBLÜTE", "storm": "STURMSPLITTER"}
+        self.world_event = {
+            "name": names[self.weather], "pos": pos, "zone": zone,
+            "time_left": 48.0, "pulse": random.random() * math.tau
+        }
+        self.notice("WALDEREIGNIS  ·  Ein Aethersignal flackert. Nutze Q, um es zu finden.", 4.0)
+
+    def talk_to_npc(self, npc):
+        key = npc.get("quest_id", "")
+        state = self.quest_state.get(key, 0)
+        lines = []
+        if state == 0:
+            self.quest_state[key] = 1
+            if key == "mira":
+                lines = ["Der Wald verliert seine Schutzpfade. Ich brauche zwei Stücke Holz und drei Kräuter.",
+                         "Bring sie zurück zu mir. Erst dann kann die Wurzelquelle wieder sicher erwachen."]
+            elif key == "elian":
+                lines = ["Die Moosruinen verschieben sich im Nebel. Ich brauche drei Steine und zwei Licht-Samen.",
+                         "Damit baue ich einen Kompass, der die Resonanz im Ruinengebiet bündelt."]
+            else:
+                lines = ["Die letzte Prüfung ist gefährlicher als die anderen. Finde zwei Echosplitter und löse mindestens eine Höhle.",
+                         "Kehre erst zurück, wenn du die Zeichen des alten Waldes verstanden hast."]
+        elif state == 1:
+            ready = False
+            if key == "mira":
+                requirements = {"wood": 2, "herb": 3}
+                ready = all(self.resources[item] >= amount for item, amount in requirements.items())
+                if ready:
+                    for item, amount in requirements.items():
+                        self.resources[item] -= amount
+                    self.resources["seed"] = min(99, self.resources["seed"] + 2)
+                    self.quest_marks.add(0)
+                    lines = ["Du hast alles gebracht. Ich habe den Pfad wieder befestigt.",
+                             "Die Wurzelquelle ist jetzt erreichbar. Nimm diese Licht-Samen – du wirst sie brauchen."]
+            elif key == "elian":
+                requirements = {"stone": 3, "seed": 2}
+                ready = all(self.resources[item] >= amount for item, amount in requirements.items())
+                if ready:
+                    for item, amount in requirements.items():
+                        self.resources[item] -= amount
+                    self.resources["herb"] = min(99, self.resources["herb"] + 2)
+                    self.quest_marks.add(1)
+                    lines = ["Der Kompass ist fertig. Die Moosruinen reagieren jetzt auf deine Schritte.",
+                             "Pass auf die Wetterzeichen auf. Bei Nebel sind manche Spuren leichter zu sehen."]
+            else:
+                ready = len(self.echoes) >= 2 and len(self.solved_caves) >= 1
+                if ready:
+                    self.quest_marks.add(2)
+                    lines = ["Du hast genug Erinnerungen gesammelt und eine Höhle gemeistert.",
+                             "Der Nebelsee ist bereit für seine letzte Resonanzprüfung."]
+            if not ready:
+                if key == "mira":
+                    lines = [f"Mir fehlen noch {max(0, 2-self.resources['wood'])} Holz und {max(0, 3-self.resources['herb'])} Kräuter.",
+                             "Durchsuche Lichtungen und die Wege am Wasser. Mit Q findest du auch verborgene Waldzeichen."]
+                elif key == "elian":
+                    lines = [f"Ich brauche noch {max(0, 3-self.resources['stone'])} Steine und {max(0, 2-self.resources['seed'])} Licht-Samen.",
+                             "Schau auch in den Höhlen nach. Dort liegen Hinweise, die auf keiner Karte stehen."]
+                else:
+                    lines = [f"Derzeit hast du {len(self.echoes)}/2 Echosplitter und {len(self.solved_caves)}/1 gelöste Höhle.",
+                             "Die Resonanzprüfungen sind nicht nur ein Gedächtnisspiel – bereite dich gut vor."]
+            if ready:
+                self.quest_state[key] = 2
+                self.audio.play("complete")
+                self.save(quiet=True)
+        else:
+            if key == "mira":
+                lines = ["Die Wege halten wieder. Doch das Wetter verändert den Wald ständig.",
+                         "Sieh nach oben: Der Tageslauf und die Zeichen am Himmel verraten, was als Nächstes kommt."]
+            elif key == "elian":
+                lines = ["Der Kompass schlägt stärker aus. Suche nach flackernden Signalen und nutze den Echosucher.",
+                         "Ein Waldereignis bleibt nur kurze Zeit sichtbar – beeil dich."]
+            else:
+                lines = ["Drei Regionen, drei Prüfungen. Die Welt verändert sich mit jedem Wetterwechsel.",
+                         "Achte auf deine Ausdauer und deinen Fokus. Nicht jede Spur bleibt für immer."]
+        self.begin_dialogue(npc, lines)
+
+    def begin_dialogue(self, npc, lines):
+        self.dialogue = npc
+        self.dialogue_lines = list(lines)
+        self.dialogue_index = 0
+        self.dialogue_chars = 0.0
+        self.state = "dialogue"
+        self.keys.clear()
+        self.audio.play("beep_02")
+
+    def update_dialogue(self, dt):
+        if self.state != "dialogue" or not self.dialogue_lines:
+            return
+        current = self.dialogue_lines[self.dialogue_index]
+        self.dialogue_chars = min(float(len(current)), self.dialogue_chars + 38.0 * dt)
+
+    def advance_dialogue(self):
+        if not self.dialogue_lines:
+            self.state = "playing"
+            self.dialogue = None
+            return
+        current = self.dialogue_lines[self.dialogue_index]
+        if self.dialogue_chars < len(current):
+            self.dialogue_chars = float(len(current))
+            return
+        if self.dialogue_index + 1 < len(self.dialogue_lines):
+            self.dialogue_index += 1
+            self.dialogue_chars = 0.0
+            self.audio.play("button1")
+            return
+        self.dialogue = None
+        self.dialogue_lines = []
+        self.state = "playing"
+        self.keys.clear()
+
     def update_animals(self, dt):
         player_pos = (self.player["x"], self.player["y"])
         for animal in self.animals:
@@ -1386,6 +1556,10 @@ class Game:
         found = sum(1 for node in self.gather_nodes
                     if node["type"] == "echo" and node.get("zone") == shrine["zone"]
                     and node["id"] in self.echoes)
+        if shrine["id"] not in self.quest_marks:
+            guide = ("MIRA", "ELIAN", "WALDHÜTER")[shrine["id"]]
+            self.notice(f"ZUERST DEN AUFTRAG VON {guide} ABSCHLIESSEN.", 3.8)
+            return
         if found < required:
             missing = required - found
             self.notice(f"{ZONES[shrine['zone']]['name']}: Noch {missing} Echo(s) suchen.", 3.8)
@@ -1487,10 +1661,18 @@ class Game:
         elif kind == "shrine":
             self.start_trial(obj)
         elif kind == "npc":
-            self.dialogue = obj
-            self.state = "dialogue"
-            self.keys.clear()
-            self.audio.play("beep_02")
+            self.talk_to_npc(obj)
+        elif kind == "event":
+            self.resources["seed"] = min(99, self.resources["seed"] + 1)
+            self.resources["herb"] = min(99, self.resources["herb"] + 1)
+            self.focus = min(100.0, self.focus + 35.0)
+            self.world_events_found += 1
+            self.burst(obj["pos"], (204, 218, 145), 30, 0.65)
+            self.world_event = None
+            self.world_event_timer = random.uniform(62.0, 92.0)
+            self.audio.play("complete")
+            self.notice("WALDEREIGNIS GEBORGEN  ·  +1 LICHT-SAMEN · +1 KRAUT · FOKUS AUFGELADEN", 4.0)
+            self.save(quiet=True)
         elif kind == "heart":
             if len(self.activated) == 3:
                 self.state = "victory"
@@ -1505,8 +1687,12 @@ class Game:
         if self.scan_cd > 0:
             self.notice(f"Der Echosucher lädt noch {self.scan_cd:.0f} Sekunden.", 2.0)
             return
+        if self.focus < 22.0:
+            self.notice("ZU WENIG FOKUS  ·  Warte auf Regeneration oder finde ein Waldereignis.", 3.0)
+            return
+        self.focus -= 22.0
         self.scan_t = 6.0
-        self.scan_cd = 14.0
+        self.scan_cd = 8.0
         self.audio.play("complete")
         self.notice("ECHOSUCHER AKTIV  ·  ECHOS UND VERBORGENE TRUHEN LEUCHTEN AUF", 3.6)
         for node in self.gather_nodes:
@@ -1528,7 +1714,8 @@ class Game:
         sprint = has_input and (
             pygame.K_LSHIFT in self.keys or pygame.K_RSHIFT in self.keys
         ) and player["stamina"] > 2
-        speed = player["speed"] * (1.55 if sprint else 1.0)
+        weather_speed = {"clear": 1.0, "rain": 0.94, "fog": 0.92, "storm": 0.84}.get(self.weather, 1.0)
+        speed = player["speed"] * (1.55 if sprint else 1.0) * weather_speed
         target_vx = dx * speed if has_input else 0.0
         target_vy = dy * speed if has_input else 0.0
 
@@ -1547,7 +1734,8 @@ class Game:
         if sprint and velocity > 18:
             player["stamina"] = max(0, player["stamina"] - 29 * dt)
         else:
-            player["stamina"] = min(100, player["stamina"] + 17 * dt)
+            recovery = 17.0 if self.weather != "storm" else 10.0
+            player["stamina"] = min(100, player["stamina"] + recovery * dt)
 
         old_x, old_y = player["x"], player["y"]
         next_x = clamp(old_x + player["vx"] * dt, 24, WORLD[0] - 24)
@@ -1606,6 +1794,9 @@ class Game:
         if self.state == "trial":
             self.update_trial(dt)
             return
+        if self.state == "dialogue":
+            self.update_dialogue(dt)
+            return
         if self.state == "cave":
             self.move_cave(dt)
             return
@@ -1614,6 +1805,10 @@ class Game:
 
         self.play_time += dt
         self.autosave_timer += dt
+        self.update_world_clock(dt)
+        self.update_world_event(dt)
+        self.update_npc_routines(dt)
+        self.focus = min(100.0, self.focus + (4.8 if self.weather == "clear" else 3.1 if self.weather == "fog" else 2.4 if self.weather == "rain" else 1.2) * dt)
         self.move(dt)
         self.update_animals(dt)
         target_x = clamp(self.player["x"] - self.screen.get_width() / 2,
