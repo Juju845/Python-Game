@@ -219,6 +219,7 @@ class Player:
     thirst: float = 88.0
     warmth: float = 92.0
     lantern_fuel: float = 100.0
+    waterskin_water: int = 0
     lantern_on: bool = False
     inventory: Inventory = field(default_factory=Inventory)
 
@@ -292,6 +293,11 @@ class World:
                     self.tiles[yy][xx] = "dirt"
 
         self.spawn_props()
+        self.prop_grid = {}
+        for prop in self.props:
+            if prop.solid:
+                cell = (int(prop.x // TILE), int(prop.y // TILE))
+                self.prop_grid.setdefault(cell, []).append(prop)
         self.spawn_creatures()
 
     def _paint_path(self, start, end):
@@ -319,7 +325,7 @@ class World:
                 kind = None
                 if region == "Altforst":
                     kind = "tree_pine" if roll < .35 else ("tree_oak" if roll < .64 else
-                           ("berry" if roll < .76 else ("herb" if roll < .86 else "branch")))
+                           ("berry" if roll < .76 else ("herb" if roll < .86 else ("branch" if roll < .96 else "fur"))))
                 elif region == "Moorgrund":
                     kind = "reed" if roll < .31 else ("tree_willow" if roll < .47 else
                            ("mushroom" if roll < .68 else ("herb" if roll < .86 else "resin")))
@@ -343,7 +349,7 @@ class World:
                 radius = 23 if kind.startswith("tree_") else (17 if kind == "rock" else 0)
                 amount = {"tree_oak": 1, "tree_pine": 1, "tree_willow": 1, "rock": 2,
                           "berry": 3, "herb": 2, "mushroom": 2, "reed": 3,
-                          "branch": 2, "fiber": 3, "stone": 1, "resin": 2, "crystal": 1, "driftwood": 2, "flint": 1}.get(kind, 1)
+                          "branch": 2, "fiber": 3, "stone": 1, "resin": 2, "crystal": 1, "driftwood": 2, "flint": 1, "fur": 2}.get(kind, 1)
                 uid = f"{x}:{y}:{kind}"
                 self.props.append(WorldProp(uid, kind, x * TILE + 16, y * TILE + 16, amount, radius, solid))
         # Een paar klare landmarks voor herkenning und Orientierung.
@@ -376,11 +382,12 @@ class World:
         points = ((px - radius, py), (px + radius, py), (px, py - radius), (px, py + radius))
         if any(self.tile_at(x, y) == "water" for x, y in points):
             return True
-        for prop in self.props:
-            if prop.depleted or not prop.solid:
-                continue
-            if distance(px, py, prop.x, prop.y) < prop.radius + radius:
-                return True
+        cell_x, cell_y = int(px // TILE), int(py // TILE)
+        for cy in range(cell_y - 1, cell_y + 2):
+            for cx in range(cell_x - 1, cell_x + 2):
+                for prop in self.prop_grid.get((cx, cy), ()):
+                    if not prop.depleted and distance(px, py, prop.x, prop.y) < prop.radius + radius:
+                        return True
         for b in self.buildings:
             if b.kind in ("workbench", "shelter") and distance(px, py, b.x, b.y) < 27 + radius:
                 return True
@@ -739,10 +746,11 @@ class Audio:
         if not self.ok:
             return
         master = self.settings.get("master", .72)
+        enabled = self.settings.get("sound", True)
         for name, sound in self.sounds.items():
-            sound.set_volume(master * self.settings.get("sfx", .75))
-        if self.music:
-            self.music.set_volume(master * self.settings.get("music", .38))
+            sound.set_volume(master * self.settings.get("sfx", .75) if enabled else 0.0)
+        if self.music and self.channel:
+            self.channel.set_volume(master * self.settings.get("music", .38) if enabled else 0.0)
 
     def play(self, name):
         if self.ok and self.settings.get("sound", True):
@@ -883,6 +891,7 @@ class Game:
                 setattr(self.player, key, float(data.get(key, getattr(self.player,key))))
             self.player.inventory.items.update({k:int(v) for k,v in data.get("items",{}).items() if k in ITEMS})
             self.player.inventory.capacity = float(data.get("capacity", 30.0))
+            self.player.waterskin_water = int(clamp(data.get("waterskin_water", 0), 0, 3))
             self.world.completed_sites = set(data.get("completed_sites", []))
             self.world.depleted = set(data.get("depleted", []))
             for p in self.world.props:
@@ -910,7 +919,7 @@ class Game:
             data = {
                 "version": VERSION, "seed": self.seed, "x": p.x, "y": p.y,
                 "health": p.health, "stamina": p.stamina, "hunger": p.hunger,
-                "thirst": p.thirst, "warmth": p.warmth, "lantern_fuel": p.lantern_fuel,
+                "thirst": p.thirst, "warmth": p.warmth, "lantern_fuel": p.lantern_fuel, "waterskin_water": p.waterskin_water,
                 "items": p.inventory.items, "capacity": p.inventory.capacity,
                 "completed_sites": sorted(self.world.completed_sites),
                 "depleted": sorted(self.world.depleted),
@@ -980,9 +989,10 @@ class Game:
         self.update_particles(dt)
         self.world.discover_near(p.x,p.y,10)
         # Überleben ist ein ruhiger Druck, kein permanenter Balken-Stress.
-        p.hunger = max(0, p.hunger - dt * .018)
-        p.thirst = max(0, p.thirst - dt * (.026 if self.weather=="Sturm" else .021))
-        cold = (1.0 - self.daylight()) * .018 + (.045 if self.weather in ("Regen","Sturm") else 0)
+        difficulty = {"Entspannt": .65, "Normal": 1.0, "Anspruchsvoll": 1.35}.get(self.settings["difficulty"], 1.0)
+        p.hunger = max(0, p.hunger - dt * .018 * difficulty)
+        p.thirst = max(0, p.thirst - dt * (.026 if self.weather=="Sturm" else .021) * difficulty)
+        cold = ((1.0 - self.daylight()) * .018 + (.045 if self.weather in ("Regen","Sturm") else 0)) * difficulty
         if self.near_warmth():
             cold *= .20
         p.warmth = clamp(p.warmth - dt*cold + (dt*.025 if self.near_warmth() else 0), 0, 100)
@@ -1271,7 +1281,7 @@ class Game:
             self.reward_text(obj.x,obj.y,"+"+str(got)+" Stein")
         else:
             map_items={"berry":"berries","herb":"herb","mushroom":"mushroom","reed":"reed",
-                       "branch":"branch","fiber":"fiber","stone":"stone","resin":"resin","crystal":"crystal","driftwood":"driftwood","flint":"flint"}
+                       "branch":"branch","fiber":"fiber","stone":"stone","fur":"hide","resin":"resin","crystal":"crystal","driftwood":"driftwood","flint":"flint"}
             key=map_items.get(obj.kind)
             if not key:
                 return
@@ -1765,15 +1775,18 @@ class Game:
             pygame.draw.line(self.screen,(132,85,43),(x-10,y+7),(x+12,y-7),4)
         else:
             colors={"berry":(111,153,75),"herb":(110,157,83),"mushroom":(178,132,97),
-                    "reed":(135,154,87),"branch":(144,99,62),"fiber":(173,174,111),"stone":(139,145,137),"resin":(180,132,67),
+                    "reed":(135,154,87),"branch":(144,99,62),"fiber":(173,174,111),"stone":(139,145,137),"fur":(183,160,130),"resin":(180,132,67),
                     "crystal":(105,185,173),"driftwood":(158,122,81),"flint":(158,159,147)}
             col=colors.get(obj.kind,(150,150,130))
             pygame.draw.ellipse(self.screen,(0,0,0,55),(x-12,y+5,24,7))
             if obj.kind=="crystal":
                 pygame.draw.polygon(self.screen,col,[(x,y-18),(x+8,y-5),(x+4,y+8),(x-5,y+9),(x-9,y-4)])
                 pygame.draw.line(self.screen,(220,244,218),(x,y-16),(x-3,y+4),2)
+            elif obj.kind=="fur":
+                for i in range(5):
+                    pygame.draw.ellipse(self.screen,(183+i*4,160+i*3,130+i*2),(x-9+i*3,y-5+(i%2)*3,8,7))
             elif obj.kind=="branch" or obj.kind=="driftwood":
-                pygame.draw.line(self.screen,(77,52,35),(x-12,y+3),(x+12,y-4),5)
+                pygame.draw.line(self.screen,(77,52,35),(x-12,y+3),(x+12,y-4),5
                 pygame.draw.line(self.screen,col,(x-12,y+1),(x+12,y-6),2)
             elif obj.kind=="mushroom":
                 pygame.draw.ellipse(self.screen,(223,208,174),(x-6,y-2,12,11))
