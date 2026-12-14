@@ -1421,7 +1421,12 @@ class Game:
         elif key=="poultice" and inv.remove("poultice"):
             p.health=min(100,p.health+35);self.toast("Der Kräuterwickel lindert deine Erschöpfung.")
         elif key=="waterskin" and inv.has("waterskin"):
-            p.thirst=min(100,p.thirst+45);self.toast("Du trinkst aus deiner Feldflasche.")
+            if p.waterskin_water>0:
+                p.waterskin_water-=1
+                p.thirst=min(100,p.thirst+35)
+                self.toast(f"Du trinkst aus deiner Feldflasche. Noch {p.waterskin_water} Schluck.")
+            else:
+                self.toast("Die Feldflasche ist leer. Fülle sie an einem Ufer auf.")
         else:
             self.toast("Diesen Gegenstand kannst du gerade nicht verwenden.")
 
@@ -1444,6 +1449,12 @@ class Game:
     def handle_event(self,event):
         if event.type==pygame.QUIT:
             self.running=False
+        if self.mode=="victory":
+            if event.type==pygame.KEYDOWN and event.key in (pygame.K_RETURN,pygame.K_ESCAPE,pygame.K_SPACE):
+                self.mode="menu"
+            elif event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
+                self.mode="menu"
+            return
         if self.mode=="intro":
             if event.type in (pygame.KEYDOWN,pygame.MOUSEBUTTONDOWN):
                 self.mode="menu";self.mode_time=4
@@ -1474,11 +1485,19 @@ class Game:
                     elif self.mode=="pause": self.mode="play"
                     else: self.mode="play"
                 elif event.key in (pygame.K_LEFT,pygame.K_a):
-                    if self.mode=="craft": self.recipe_index=(self.recipe_index-1)%len(RECIPES)
+                    if self.mode=="craft": self.recipe_index=(self.recipe_index-1)%len([k for k in RECIPES if k not in BUILDINGS])
                 elif event.key in (pygame.K_RIGHT,pygame.K_d):
-                    if self.mode=="craft": self.recipe_index=(self.recipe_index+1)%len(RECIPES)
+                    if self.mode=="craft": self.recipe_index=(self.recipe_index+1)%len([k for k in RECIPES if k not in BUILDINGS])
+                elif event.key in (pygame.K_UP,pygame.K_w) and self.mode=="build":
+                    self.build_index=(self.build_index-1)%len(BUILDINGS)
+                elif event.key in (pygame.K_DOWN,pygame.K_s) and self.mode=="build":
+                    self.build_index=(self.build_index+1)%len(BUILDINGS)
                 elif event.key in (pygame.K_RETURN,pygame.K_SPACE):
                     if self.mode=="craft": self.craft_selected()
+                    elif self.mode=="inventory": self.use_item(self.inventory_selected)
+                    elif self.mode=="build":
+                        self.place_building(BUILDINGS[self.build_index])
+                        self.mode="play"
                 elif event.key==pygame.K_j: self.mode="journal"
                 elif event.key==pygame.K_m: self.mode="map"
                 elif event.key==pygame.K_c: self.mode="craft"
@@ -1513,29 +1532,35 @@ class Game:
 
     def click_inventory(self,pos):
         x,y=pos
-        tabs=[("Alle",340),("Ressourcen",420),("Natur",535),("Nahrung",630),("Werkzeuge",725)]
-        for name,tx in tabs:
-            if pygame.Rect(tx,155,100,34).collidepoint(pos):
+        tabs=["Alle","Ressourcen","Natur","Nahrung","Werkzeuge","Medizin"]
+        for i,name in enumerate(tabs):
+            if pygame.Rect(225+i*112,155,105,34).collidepoint(pos):
                 self.inventory_tab=name
                 return
-        start_x,start_y=344,215
-        for idx,key in enumerate(ITEMS):
+        allowed={"Ressourcen":"material","Natur":"nature","Nahrung":"food","Werkzeuge":"tool","Medizin":"medicine"}
+        keys=[key for key,(name,desc,cat,weight,col) in ITEMS.items()
+              if self.inventory_tab=="Alle" or cat==allowed.get(self.inventory_tab)]
+        for idx,key in enumerate(keys):
             col,row=idx%6,idx//6
-            r=pygame.Rect(start_x+col*72,start_y+row*70,62,60)
-            if r.collidepoint(pos) and self.player.inventory.items.get(key,0)>0:
+            r=pygame.Rect(230+col*88,210+row*82,78,72)
+            if r.collidepoint(pos):
                 self.inventory_selected=key
                 return
-        if pygame.Rect(1120,625,210,48).collidepoint(pos):
+        w,h=self.screen.get_size()
+        if pygame.Rect(w-675,h-135,205,45).collidepoint(pos):
+            self.use_item(self.inventory_selected)
+            return
+        if pygame.Rect(w-435,h-135,205,45).collidepoint(pos):
             self.mode="craft"
 
     def click_craft(self,pos):
-        if pygame.Rect(1100,650,220,48).collidepoint(pos):
+        if pygame.Rect(1010,605,310,50).collidepoint(pos):
             self.craft_selected()
-        elif pygame.Rect(300,650,220,48).collidepoint(pos):
+        elif pygame.Rect(270,605,240,50).collidepoint(pos):
             self.mode="play"
         else:
             for i,key in enumerate(k for k in RECIPES if k not in BUILDINGS):
-                r=pygame.Rect(335,190+i*54,660,46)
+                r=pygame.Rect(265,185+i*51,690,44)
                 if r.collidepoint(pos):
                     self.recipe_index=i
                     return
@@ -1734,7 +1759,9 @@ class Game:
         prompt=None
         for site in SITES:
             if distance(p.x,p.y,site["x"]*TILE+16,site["y"]*TILE+16)<94:
-                prompt="E  ·  "+site["name"]+" untersuchen"
+                prompt="E  ·  "+site["name"]+" untersuchen
+        if not prompt and distance(p.x,p.y,74*TILE+16,55*TILE+16)<94:
+            prompt="E  ·  Wurzelherz untersuchen" if len(self.world.completed_sites)==len(SITES) else "E  ·  Altes Lager untersuchen"
         if obj and not prompt:
             labels={"tree_oak":"Baum","tree_pine":"Fichte","tree_willow":"Weide","rock":"Felsen","berry":"Beeren pflücken",
                     "herb":"Kräuter sammeln","mushroom":"Pilz sammeln","reed":"Schilf schneiden","branch":"Ast aufheben",
@@ -1812,11 +1839,17 @@ class Game:
                 pygame.draw.circle(self.screen,(225,211,160),(x,y),4)
                 self.draw_text(self.screen,site["name"],(x,y-42),"xs",PALETTE["gold"] if not done else PALETTE["mint"],"center")
         elif obj.kind=="old_camp":
-            pygame.draw.ellipse(self.screen,(0,0,0,75),(x-33,y+4,66,13))
-            pygame.draw.circle(self.screen,(79,82,73),(x,y),22)
-            pygame.draw.circle(self.screen,(126,119,94),(x,y),14)
-            pygame.draw.line(self.screen,(87,55,34),(x-13,y-5),(x+12,y+5),5)
-            pygame.draw.line(self.screen,(132,85,43),(x-10,y+7),(x+12,y-7),4)
+            pygame.draw.ellipse(self.screen,(0,0,0,75),(x-42,y+10,84,16))
+            if len(self.world.completed_sites)==len(SITES):
+                spr=self.art["root_guardian"][int(self.anim_time*3)%4]
+                self.screen.blit(spr,(x-spr.get_width()//2,y-spr.get_height()+18))
+                pygame.draw.circle(self.screen,(155,202,143),(x,y-38),66,2)
+                self.draw_text(self.screen,"WURZELHERZ",(x,y-122),"xs",PALETTE["mint"],"center")
+            else:
+                pygame.draw.circle(self.screen,(79,82,73),(x,y),22)
+                pygame.draw.circle(self.screen,(126,119,94),(x,y),14)
+                pygame.draw.line(self.screen,(87,55,34),(x-13,y-5),(x+12,y+5),5)
+                pygame.draw.line(self.screen,(132,85,43),(x-10,y+7),(x+12,y-7),4)
         else:
             colors={"berry":(111,153,75),"herb":(110,157,83),"mushroom":(178,132,97),
                     "reed":(135,154,87),"branch":(144,99,62),"fiber":(173,174,111),"stone":(139,145,137),"fur":(183,160,130),"resin":(180,132,67),
@@ -1944,14 +1977,14 @@ class Game:
         self.draw_panel(pygame.Rect(190,85,w-380,h-170),(12,24,19,248))
         self.draw_text(self.screen,"AUSRÜSTUNG & RUCKSACK",(230,112),"l",PALETTE["gold"])
         self.draw_text(self.screen,f"Traglast  {self.player.inventory.weight():.1f} / {self.player.inventory.capacity:.0f} kg",(w-225,124),"s",PALETTE["muted"],"topright")
-        tabs=["Alle","Ressourcen","Natur","Nahrung","Werkzeuge"]
+        tabs=["Alle","Ressourcen","Natur","Nahrung","Werkzeuge","Medizin"]
         for i,name in enumerate(tabs):
             r=pygame.Rect(225+i*112,155,105,34)
             self.draw_button(r,name,self.inventory_tab==name,True)
         count=0
         for key,(name,desc,cat,weight,col) in ITEMS.items():
             if self.inventory_tab!="Alle":
-                allowed={"Ressourcen":"material","Natur":"nature","Nahrung":"food","Werkzeuge":"tool"}
+                allowed={"Ressourcen":"material","Natur":"nature","Nahrung":"food","Werkzeuge":"tool","Medizin":"medicine"}
                 if cat!=allowed.get(self.inventory_tab,cat):
                     continue
             count+=1
@@ -1980,6 +2013,7 @@ class Game:
         self.draw_text(self.screen,"Beil  ·  "+("bereit" if self.player.inventory.has("stone_axe") else "—"),(x+18,575),"xs")
         self.draw_text(self.screen,"Laterne  ·  "+("bereit" if self.player.inventory.has("lantern") else "—"),(x+18,598),"xs")
         self.draw_button(pygame.Rect(w-435,h-135,205,45),"HANDWERK ÖFFNEN",False,True)
+        self.draw_button(pygame.Rect(w-675,h-135,205,45),"VERWENDEN",False,True)
         self.draw_text(self.screen,"TAB / ESC schließen",(230,h-112),"xs",PALETTE["muted"])
 
     def draw_craft(self):
@@ -2020,7 +2054,7 @@ class Game:
             self.draw_text(self.screen,BUILD_NAMES[key],(r.x+20,r.centery),"m",PALETTE["cream"],"midleft")
             cost=" · ".join(f"{n} {ITEMS[k][0]}" for k,n in RECIPES[key]["cost"].items())
             self.draw_text(self.screen,cost,(r.right-18,r.centery),"xs",PALETTE["muted"],"midright")
-        self.draw_text(self.screen,"Auswählen und anklicken – ESC schließt.",(w//2,h-165),"s",PALETTE["muted"],"center")
+        self.draw_text(self.screen,"↑ / ↓ wählen  ·  ENTER bauen  ·  ESC schließen",(w//2,h-165),"s",PALETTE["muted"],"center")
 
     def draw_journal(self):
         w,h=self.screen.get_size()
@@ -2086,6 +2120,17 @@ class Game:
         for i,line in enumerate(lines):
             self.draw_text(self.screen,line,(w//2,280+i*48),"s",PALETTE["cream"] if i<4 else PALETTE["muted"],"center")
 
+    def draw_victory(self):
+        self.draw_menu_background()
+        w,h=self.screen.get_size()
+        self.draw_panel(pygame.Rect(210,145,w-420,h-290),(12,27,21,245),(170,197,135,190))
+        self.draw_text(self.screen,"DAS WURZELHERZ ERWACHT",(w//2,220),"l",PALETTE["gold"],"center")
+        self.draw_text(self.screen,"Vier Lebensorte sind wieder im Gleichgewicht.",(w//2,300),"m",PALETTE["cream"],"center")
+        self.draw_text(self.screen,"Hainmarks Tiere finden ihre Wege zurück. Der Nebel zieht sich zurück.",(w//2,350),"s",PALETTE["muted"],"center")
+        self.draw_text(self.screen,f"Deine Expedition: Tag {self.day}  ·  {len(self.discovered_species)} beobachtete Tierarten",(w//2,425),"s",PALETTE["mint"],"center")
+        self.draw_button(pygame.Rect(w//2-170,520,340,56),"ZURÜCK ZUM HAUPTMENÜ",True)
+        self.draw_text(self.screen,"ENTER / ESC",(w//2,610),"xs",PALETTE["muted"],"center")
+
     def render(self):
         if self.mode=="intro": self.draw_intro()
         elif self.mode=="menu": self.draw_menu()
@@ -2098,6 +2143,7 @@ class Game:
         elif self.mode=="map": self.draw_world();self.draw_map()
         elif self.mode=="pause": self.draw_pause()
         elif self.mode=="credits": self.draw_credits()
+        elif self.mode=="victory": self.draw_victory()
         pygame.display.flip()
 
     def run(self):
