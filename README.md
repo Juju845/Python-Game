@@ -58,6 +58,7 @@ AETHERFALL is no longer a simple checklist of echoes followed by three memory te
 - Rune-trial screen with four distinct symbols, sequence playback, keyboard and mouse input, and retry after a mistake.
 - Visible character faces and large NPC dialogue panels with portraits.
 - Soft landmark lighting, glowing echo crystals and temporary scanner reveals.
+- Living-world atmosphere: gradual night shading, rain streaks, drifting fog, lightning flashes, canopy light and animated water ripples.
 
 ## Audio
 
