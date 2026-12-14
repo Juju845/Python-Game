@@ -18,7 +18,7 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(inv.remove("stone", 1))
         self.assertEqual(inv.items["stone"], 1)
 
-    def test_crafting_is_transactional(self):
+    def test_crafting_is_transactional_and_buildings_are_separate(self):
         inv = game.Inventory()
         inv.capacity = 80
         for key, amount in {"branch": 3, "stone": 2, "fiber": 2}.items():
@@ -26,6 +26,12 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(inv.craft("stone_axe"))
         self.assertTrue(inv.has("stone_axe"))
         self.assertFalse(inv.craft("campfire"))
+
+    def test_recipe_catalog_has_no_missing_items(self):
+        for result, recipe in game.RECIPES.items():
+            self.assertTrue(set(recipe["cost"]).issubset(game.ITEMS), result)
+            if result not in game.BUILDINGS:
+                self.assertIn(result, game.ITEMS)
 
 
 class WorldTests(unittest.TestCase):
@@ -44,6 +50,12 @@ class WorldTests(unittest.TestCase):
         })
         self.assertEqual(len(game.SITES), 4)
         self.assertTrue(any(p.kind == "site" for p in world.props))
+
+    def test_material_sources_exist(self):
+        kinds = {prop.kind for prop in game.World(481516).props}
+        self.assertTrue({"tree_oak", "branch", "stone", "fiber", "fur",
+                         "herb", "reed", "resin", "crystal", "driftwood",
+                         "flint"}.issubset(kinds))
 
     def test_map_boundaries_are_blocked(self):
         world = game.World(23)
@@ -65,6 +77,43 @@ class GameTests(unittest.TestCase):
         finally:
             pygame.quit()
 
+    def test_campfire_cooks_fish(self):
+        g = self.game
+        p = g.player
+        p.inventory.capacity = 100
+        p.inventory.add("fish", 1)
+        fire = game.Building("campfire", 2000, 1500, 50)
+        g.world.buildings.append(fire)
+        p.x, p.y = fire.x, fire.y
+        before = p.inventory.items["cooked_fish"]
+        g.interact()
+        self.assertEqual(p.inventory.items["fish"], 0)
+        self.assertEqual(p.inventory.items["cooked_fish"], before + 1)
+        self.assertLess(fire.fuel, 50)
+        g.world.buildings.remove(fire)
+        p.x, p.y = 74 * game.TILE + 16, 55 * game.TILE + 16
+
+    def test_waterskin_consumes_a_charge(self):
+        p = self.game.player
+        p.inventory.add("waterskin", 1)
+        p.waterskin_water = 2
+        p.thirst = 10
+        self.game.use_item("waterskin")
+        self.assertEqual(p.waterskin_water, 1)
+        self.assertEqual(p.thirst, 45)
+
+    def test_restoring_all_sites_unlocks_root_heart(self):
+        g = self.game
+        previous = set(g.world.completed_sites)
+        g.world.completed_sites = {site["id"] for site in game.SITES}
+        g.player.x = 74 * game.TILE + 16
+        g.player.y = 55 * game.TILE + 16
+        g.mode = "play"
+        g.interact()
+        self.assertEqual(g.mode, "victory")
+        g.world.completed_sites = previous
+        g.mode = "play"
+
     def test_site_restoration_consumes_exact_cost(self):
         g = self.game
         site = game.SITES[0]
@@ -81,15 +130,28 @@ class GameTests(unittest.TestCase):
         g = self.game
         g.player.x = 1800.0
         g.player.y = 1400.0
+        g.player.waterskin_water = 2
         self.assertTrue(g.save_game(quiet=True))
         g.player.x = 300.0
+        g.player.waterskin_water = 0
         self.assertTrue(g.load_game())
         self.assertAlmostEqual(g.player.x, 1800.0)
         self.assertAlmostEqual(g.player.y, 1400.0)
+        self.assertEqual(g.player.waterskin_water, 2)
+
+    def test_major_screens_render_headlessly(self):
+        g = self.game
+        for mode in ("intro", "menu", "settings", "play", "inventory",
+                     "craft", "build", "journal", "map", "pause", "credits", "victory"):
+            with self.subTest(mode=mode):
+                g.mode = mode
+                g.render()
+        g.mode = "play"
 
     def test_original_sprites_are_surfaces(self):
         self.assertIsInstance(game.make_tree("tree_oak", 2), pygame.Surface)
         self.assertIsInstance(game.make_creature("mist_stalker", 1), pygame.Surface)
+        self.assertIsInstance(game.make_creature("root_guardian", 2), pygame.Surface)
         self.assertIsInstance(game.make_player_sprite("down", 2), pygame.Surface)
 
     def test_entry_point_is_preserved(self):
