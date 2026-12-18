@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VRN Transit Manager</title>
+<style>
+:root{--bg:#0b1220;--panel:#121d2d;--panel2:#172438;--line:#26364b;--muted:#91a2b8;--text:#edf4fb;--cyan:#41c8d5;--green:#73d6a0;--orange:#f1b86b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px Inter,system-ui,Arial,sans-serif}
+header{height:66px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;border-bottom:1px solid var(--line);background:#0e1828}
+.brand{font-weight:850;letter-spacing:.4px;font-size:17px}.brand span{color:var(--cyan)}.stats{display:flex;gap:22px;color:var(--muted)}.stats b{display:block;color:var(--text);font-size:15px;margin-top:3px}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr) 270px;height:calc(100vh - 66px);min-height:620px}
+aside,.right{background:var(--panel);padding:17px;border-right:1px solid var(--line);overflow:auto}.right{border-right:0;border-left:1px solid var(--line)}
+h3{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:10px 0 12px}
+nav button,.action{width:100%;border:1px solid transparent;background:transparent;color:#c5d2e1;padding:12px;border-radius:9px;text-align:left;cursor:pointer;margin:3px 0;font:inherit}
+nav button.active,nav button:hover{background:#1b2b40;border-color:#2d4960;color:white}
+.action{background:#20374c;color:#fff;text-align:center;border-color:#31536d;font-weight:700}.action.primary{background:#087f8c;border-color:#18a7b2}
+main{min-width:0;display:flex;flex-direction:column;position:relative}.toolbar{display:flex;align-items:center;gap:9px;padding:12px 15px;background:#111c2c;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.toolbar button,.toolbar select{background:#1a2a3e;border:1px solid #34465c;color:#e8f0f8;border-radius:8px;padding:8px 11px;cursor:pointer}
+#map{flex:1;min-height:0;position:relative;background:#e8e8dc;overflow:hidden}#map svg{width:100%;height:100%;display:block}
+#map .road-edge{fill:none;stroke:#c7c9c0;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}#map .road{fill:none;stroke:#fffdf7;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+#map .minor-edge{fill:none;stroke:#d0d0c8;stroke-width:5;stroke-linecap:round}#map .minor{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round}
+.map-label{font-size:17px;font-weight:800;fill:#647586;letter-spacing:1px}.small-label{font-size:10px;fill:#748596}.town{font-size:15px;font-weight:800;fill:#607589}
+#map .route{fill:none;stroke:#008d9a;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;opacity:.9}.stop{fill:#fff;stroke:#087f8c;stroke-width:3}.vehicle{font-size:22px;filter:drop-shadow(0 1px 2px #52616c)}
+.hint{position:absolute;left:14px;bottom:14px;background:#fff;color:#405368;padding:9px 12px;border-radius:8px;box-shadow:0 2px 8px #0002;font-size:11px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:13px;margin:10px 0}.card strong{display:block;margin-bottom:5px}.muted{color:var(--muted);font-size:12px;line-height:1.5}.metric{font-size:22px;font-weight:800}.pill{display:inline-block;border-radius:20px;background:#193b40;color:#81e3df;padding:4px 8px;font-size:10px}
+input,select{width:100%;padding:10px;border-radius:8px;background:#0d1725;border:1px solid #34465c;color:white;margin:5px 0 10px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+@media(max-width:900px){.app{grid-template-columns:66px minmax(0,1fr);}.left{padding:10px 6px}.left h3,.navtext,.left .action{display:none}nav button{text-align:center;font-size:0;padding:13px 3px}nav button:before{content:attr(data-icon);font-size:19px}.right{display:none}.stats{gap:10px;font-size:11px}.stats b{font-size:13px}}
+@media(max-width:560px){header{padding:0 12px}.stats .optional{display:none}.app{height:calc(100vh - 60px);grid-template-columns:52px minmax(0,1fr)}.toolbar{padding:8px}.toolbar button{font-size:11px;padding:7px}.hint{font-size:10px;max-width:85%}}
+</style>
+</head>
+<body>
+<header><div class="brand">VRN <span>TRANSIT</span> MANAGER</div><div class="stats"><div>Kontostand<b id="money">250.000 €</b></div><div>Fahrgäste<b id="pax">0</b></div><div class="optional">Tag<b id="day">1</b></div></div></header>
+<div class="app">
+<aside class="left"><h3>Unternehmen</h3><nav>
+<button class="active" data-tab="overview" data-icon="▦">▦ <span class="navtext">Übersicht</span></button>
+<button data-tab="lines" data-icon="⇄">⇄ <span class="navtext">Linien</span></button>
+<button data-tab="fleet" data-icon="▰">▰ <span class="navtext">Fuhrpark</span></button>
+<button data-tab="stops" data-icon="●">● <span class="navtext">Haltestellen</span></button>
+</nav><h3>Aktionen</h3><button class="action primary" id="newLine">+ Linie planen</button><button class="action" id="newStop">+ Haltestelle</button><div class="card"><span class="pill">OFFLINE-KARTE</span><p class="muted">Die Karte wird direkt in dieser HTML-Datei gezeichnet. Keine externen Kartenserver erforderlich.</p></div></aside>
+<main><div class="toolbar"><button id="zoomIn">＋</button><button id="zoomOut">－</button><button id="fit">Karte zentrieren</button><span style="flex:1"></span><button id="pause">Ⅱ Pause</button><select id="speed" style="width:auto;margin:0"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
+<div id="map"><svg id="mapSvg" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet" aria-label="Schematische Offline-Karte von Mannheim, Ladenburg und Heddesheim"></svg><div class="hint" id="hint">Karte: Mannheim · Ladenburg · Heddesheim</div></div></main>
+<aside class="right"><h3 id="panelTitle">Betriebsübersicht</h3><div id="panel"><div class="card"><div class="muted">Unternehmenswert</div><div class="metric" id="worth">250.000 €</div></div><div class="card"><strong>Netzwerk</strong><div class="muted" id="network">Noch keine Linien eingerichtet.</div></div><div class="card"><strong>Tagesbilanz</strong><div class="muted" id="balance">Warte auf Betriebsstart.</div></div><div class="card"><strong>Dein Auftrag</strong><div class="muted">Baue ein zuverlässiges Verkehrsnetz in der Region Mannheim auf. Plane Linien, setze Haltestellen und kaufe Fahrzeuge.</div></div></div></aside>
+</div>
+<script>
+(()=>{'use strict';
+const $=id=>document.getElementById(id),svg=$('mapSvg');
+let money=250000,day=1,pax=0,paused=false,speed=1,zoom=1,mode='',lines=[],stops=[],vehicles=[],selected=null;
+const NS='http://www.w3.org/2000/svg';
+const P={mannheim:[470,405],ladenburg:[790,175],heddesheim:[845,555],rheinu:[170,620],kaefertal:[610,110],seckenheim:[650,680]};
+function E(tag,a={},parent=svg){const n=document.createElementNS(NS,tag);Object.entries(a).forEach(([k,v])=>n.setAttribute(k,v));parent.appendChild(n);return n}
+function label(x,y,t,cls='small-label'){const n=E('text',{x,y,class:cls});n.textContent=t;return n}
+function road(d,minor=false){E('path',{d,class:minor?'minor-edge':'road-edge'});E('path',{d,class:minor?'minor':'road'})}
+function drawBase(){
+ svg.innerHTML='';E('rect',{width:1000,height:760,fill:'#e8e8dc'});
+ [[25,40,190,150],[770,30,190,140],[50,570,200,150],[745,590,210,130],[405,30,135,90],[560,600,110,95]].forEach(a=>E('rect',{x:a[0],y:a[1],width:a[2],height:a[3],rx:18,fill:'#d9e6d0'}));
+ E('path',{d:'M-30 215 C100 175 155 280 260 250 S430 190 515 230 S680 285 780 240 S930 210 1030 245',fill:'none',stroke:'#a9d2dc','stroke-width':48});
+ E('path',{d:'M510 -30 C480 80 540 140 515 230 S465 360 545 445 S620 570 585 790',fill:'none',stroke:'#a9d2dc','stroke-width':30});
+ // Mannheim street grid
+ for(let y=285;y<560;y+=35)road('M220 '+y+' L790 '+(y+((y%70)?12:-8)),true);
+ for(let x=250;x<800;x+=42)road('M'+x+' 270 L'+(x+((x%84)?-10:12))+' 570',true);
+ road('M70 430 L220 400 L360 380 L510 395 L680 370 L930 390');
+ road('M180 700 L280 590 L390 500 L500 395 L600 300 L710 180 L840 80');
+ road('M80 180 L230 250 L380 300 L530 320 L700 290 L900 310');
+ road('M330 20 L350 160 L390 300 L420 440 L440 620 L470 800',true);
+ road('M580 300 L650 250 L730 210 L820 175 L930 130');
+ road('M690 360 L730 430 L790 500 L860 580 L940 660');
+ road('M300 500 L220 560 L150 630 L90 710');
+ for(let i=0;i<34;i++){let x=245+(i%7)*72,y=300+Math.floor(i/7)*48;E('rect',{x,y,width:38,height:22,rx:3,fill:'#ddd8ca',stroke:'#d1cabb'})}
+ label(420,355,'MANNHEIM','map-label');label(430,378,'Innenstadt');
+ label(770,145,'LADENBURG','town');label(805,163,'Altstadt');
+ label(820,525,'HEDDESHEIM','town');label(855,545,'Ortsmitte');
+ label(105,610,'RHEINAU','town');label(90,130,'LUDWIGSHAFEN','town');label(585,90,'KÄFERTAL','town');label(600,680,'SECKENHEIM','town');
+ E('circle',{cx:470,cy:405,r:8,fill:'#fff',stroke:'#536b7d','stroke-width':3});label(483,423,'Mannheim Hbf');
+ E('rect',{x:15,y:720,width:190,height:28,rx:6,fill:'#ffffffdd',stroke:'#c7d0d5'});label(26,739,'SCHEMATISCHE OFFLINE-KARTE');
+}
+function draw(){drawBase();const g=E('g',{transform:'translate(500 380) scale('+zoom+') translate(-500 -380)'});
+ lines.forEach((l,i)=>{if(l.points.length>1){E('polyline',{points:l.points.map(p=>p.x+','+p.y).join(' '),class:'route',stroke:l.color},g)}l.points.forEach(p=>E('circle',{cx:p.x,cy:p.y,r:5,class:'stop'},g));});
+ stops.forEach(s=>{E('circle',{cx:s.x,cy:s.y,r:6,class:'stop'},g);label(s.x+8,s.y-8,s.name);});
+ vehicles.forEach(v=>{let p=position(v);let t=E('text',{x:p.x,y:p.y,class:'vehicle','text-anchor':'middle'} ,g);t.textContent=v.type==='Tram'?'🚋':'🚌';});
+}
+function position(v){const l=lines[v.line];if(!l||l.points.length<2)return{x:470,y:405};let total=l.points.length-1,seg=Math.floor(v.progress)%total,f=v.progress%1,a=l.points[seg],b=l.points[seg+1];return{x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f}}
+function refresh(){ $('money').textContent=money.toLocaleString('de-DE')+' €';$('pax').textContent=pax.toLocaleString('de-DE');$('day').textContent=day;$('worth').textContent=money.toLocaleString('de-DE')+' €';$('network').textContent=lines.length+' Linien · '+stops.length+' Haltestellen · '+vehicles.length+' Fahrzeuge';$('balance').textContent='Fahrgelder: '+(pax*2.4).toFixed(0)+' € · Betriebskosten: '+(vehicles.length*180).toFixed(0)+' €';}
+function renderPanel(tab){$('panelTitle').textContent=tab==='lines'?'Linienverwaltung':tab==='fleet'?'Fuhrpark':tab==='stops'?'Haltestellen':'Betriebsübersicht';let p=$('panel');p.innerHTML='';
+ if(tab==='overview'){p.innerHTML='<div class="card"><div class="muted">Unternehmenswert</div><div class="metric">'+money.toLocaleString('de-DE')+' €</div></div><div class="card"><strong>Netzwerk</strong><div class="muted">'+lines.length+' Linien · '+stops.length+' Haltestellen · '+vehicles.length+' Fahrzeuge</div></div><div class="card"><strong>Dein Auftrag</strong><div class="muted">Baue ein zuverlässiges Verkehrsnetz in der Region Mannheim auf.</div></div>';return}
+ if(tab==='lines'){p.innerHTML='<button class="action primary" id="panelNewLine">+ Linie planen</button>';lines.forEach((l,i)=>p.innerHTML+='<div class="card"><strong>Linie '+l.name+'</strong><div class="muted">'+l.points.length+' Streckenpunkte · '+l.type+'</div></div>');$('panelNewLine').onclick=startLine;return}
+ if(tab==='fleet'){p.innerHTML='<div class="card"><strong>Mercedes Citaro C2</strong><div class="muted">Bus · 235.000 €</div><button class="action" data-buy="Bus">Kaufen</button></div><div class="card"><strong>RNV Straßenbahn</strong><div class="muted">Tram · 2.400.000 €</div><button class="action" data-buy="Tram">Kaufen</button></div>';p.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>buy(b.dataset.buy));return}
+ p.innerHTML='<div class="card"><strong>Haltestellen</strong><div class="muted">Setze Haltestellen über „+ Haltestelle“ direkt auf der Karte.</div></div>'+stops.map(s=>'<div class="card"><strong>'+s.name+'</strong><div class="muted">Kartenposition '+Math.round(s.x)+', '+Math.round(s.y)+'</div></div>').join('');
+}
+function startLine(){mode='line';selected={name:prompt('Liniennummer oder Name?','627')||'Neue Linie',type:confirm('OK für Straßenbahn, Abbrechen für Bus.')?'Tram':'Bus',points:[],color:['#008d9a','#db8a36','#7d69c5','#cf5d75'][lines.length%4]};$('hint').textContent='Klicke mehrere Punkte auf der Karte. Zum Abschließen erneut „Linie planen“ drücken.'}
+function finishLine(){if(mode==='line'&&selected){if(selected.points.length>=2){lines.push(selected);refresh();renderPanel('lines')}selected=null;mode='';$('hint').textContent='Linienplanung beendet.';draw()}}
+function buy(type){let cost=type==='Bus'?235000:2400000;if(money<cost){alert('Nicht genug Geld.');return}money-=cost;vehicles.push({type,line:Math.max(0,lines.length-1),progress:0});refresh();draw();alert(type+' gekauft. Weise das Fahrzeug der zuletzt angelegten Linie zu.')}
+$('newLine').onclick=()=>mode==='line'?finishLine():startLine();
+$('newStop').onclick=()=>{mode='stop';$('hint').textContent='Klicke auf die Karte, um eine Haltestelle zu setzen.'};
+svg.addEventListener('click',e=>{let r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*1000,y=(e.clientY-r.top)/r.height*760;x=(x-500)/zoom+500;y=(y-380)/zoom+380;if(mode==='line'){selected.points.push({x,y});draw();$('hint').textContent='Punkt '+selected.points.length+' gesetzt. Weitere Punkte wählen oder „Linie planen“ zum Beenden.'}else if(mode==='stop'){let name=prompt('Name der Haltestelle?','Neue Haltestelle');if(name){stops.push({x,y,name});draw();refresh();renderPanel('stops')}mode='';$('hint').textContent='Haltestelle gesetzt.'}});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderPanel(b.dataset.tab)});
+$('zoomIn').onclick=()=>{zoom=Math.min(2.2,zoom*1.2);draw()};$('zoomOut').onclick=()=>{zoom=Math.max(.65,zoom/1.2);draw()};$('fit').onclick=()=>{zoom=1;draw()};$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'▶ Weiter':'Ⅱ Pause'};$('speed').onchange=e=>speed=+e.target.value;
+setInterval(()=>{if(paused)return;vehicles.forEach(v=>v.progress+=.004*speed);pax+=vehicles.length*speed;day+=Math.random()<.03?1:0;money+=vehicles.length*speed*2;refresh();draw()},1000);
+draw();refresh();renderPanel('overview');
+})();
+</script>
+</body></html>
